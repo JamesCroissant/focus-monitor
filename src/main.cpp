@@ -93,22 +93,19 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  // Checked before anything else that needs a window (cascade/camera can
-  // still fail their own way below, but there's no point getting that
-  // far): cv::namedWindow()/cv::imshow() don't fail this with a
-  // catchable C++ exception when no display is reachable -- OpenCV's
-  // Qt/GTK backend aborts the whole process instead (confirmed directly:
-  // Qt's qFatal calls abort(), a signal, not a throw). Exactly what
-  // happens running from a systemd unit with no desktop session, or over
-  // plain SSH without `-X` -- the same headless deployment this
-  // project's own exit-code design already exists to support.
-  if (!DisplayAvailable(std::getenv("DISPLAY"), std::getenv("WAYLAND_DISPLAY"))) {
-    std::cerr << "Error: no display available (DISPLAY and WAYLAND_DISPLAY are both unset). "
-                 "focus-monitor needs a GUI session to show its preview window."
-              << std::endl;
-    return 1;
-  }
-
+  // Checked before the display check below: loading a cascade file is
+  // plain file I/O with no dependency whatsoever on cv::namedWindow()/
+  // cv::imshow() or any GUI backend, so there's no reason a missing
+  // display should keep this failure hidden behind a less specific
+  // "no display available" error. Previously this ran after the display
+  // check, which meant a bad cascade path could never be diagnosed (or
+  // smoke-tested in CI, which is headless) without a display available
+  // first -- confirmed directly: running with an explicitly-wrong
+  // cascade path and no display previously printed the display error,
+  // never reaching this check at all. Camera opening (further below)
+  // stays after the display check -- CI has no camera either, so moving
+  // it up would make the no-display smoke test itself unreliable there,
+  // unlike this check.
   const auto& default_search_paths = DefaultCascadeSearchPaths();
   const std::string cascade_path = ResolveCascadePath(
       config.cascade_path, std::vector<std::string>(default_search_paths.begin(), default_search_paths.end()));
@@ -117,6 +114,20 @@ int main(int argc, char** argv) {
   if (!face_cascade.load(cascade_path)) {
     std::cerr << "Failed to load face cascade from: " << cascade_path << std::endl;
     std::cerr << "Pass the path to haarcascade_frontalface_default.xml as an argument."
+              << std::endl;
+    return 1;
+  }
+
+  // cv::namedWindow()/cv::imshow() don't fail this with a catchable C++
+  // exception when no display is reachable -- OpenCV's Qt/GTK backend
+  // aborts the whole process instead (confirmed directly: Qt's qFatal
+  // calls abort(), a signal, not a throw). Exactly what happens running
+  // from a systemd unit with no desktop session, or over plain SSH
+  // without `-X` -- the same headless deployment this project's own
+  // exit-code design already exists to support.
+  if (!DisplayAvailable(std::getenv("DISPLAY"), std::getenv("WAYLAND_DISPLAY"))) {
+    std::cerr << "Error: no display available (DISPLAY and WAYLAND_DISPLAY are both unset). "
+                 "focus-monitor needs a GUI session to show its preview window."
               << std::endl;
     return 1;
   }

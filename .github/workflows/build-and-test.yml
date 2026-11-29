@@ -97,8 +97,8 @@ Average focus rate: 80.0%"
 
       # main.cpp has five distinct exit-1 paths: argument-parse failure,
       # --stats against a missing log (covered above), no display
-      # available (covered above), cascade load failure, and camera
-      # open failure. ParseArgs's own rejection logic is already
+      # available (covered above), cascade load failure (covered below),
+      # and camera open failure. ParseArgs's own rejection logic is already
       # exhaustively unit-tested in tests/test_config.cpp, but main.cpp's
       # own wiring of it -- the "Error: " prefix, the usage text printed
       # alongside it, and the exit code itself -- had never been
@@ -120,3 +120,36 @@ Average focus rate: 80.0%"
             exit 1
           fi
           echo "an invalid flag exited 1 with the expected error and usage text"
+
+      # Cascade load failure was the fourth of the five exit-1 paths named
+      # above with no coverage here, and unlike the other four, it used to
+      # be structurally unreachable in this runner no matter what: the
+      # display check ran before the cascade load check in main.cpp, and
+      # this runner has no DISPLAY/WAYLAND_DISPLAY either, so any run
+      # (bad cascade path or not) always exited at the display check
+      # first -- confirmed directly by running the old binary with an
+      # explicitly-wrong cascade path and no display, which printed "no
+      # display available", never reaching the cascade check at all.
+      # main.cpp now loads the cascade before checking the display
+      # (loading a cascade file has no dependency on a display, unlike
+      # opening a camera, so there's no reason it should wait behind that
+      # check), which is what makes this reachable here. Camera open
+      # failure remains the one exit-1 path with no dedicated smoke test:
+      # this runner has no camera at all, so main.cpp reaching that check
+      # would already mean the display check above it failed to run
+      # first on every other run here -- there's no way to isolate it
+      # from the no-display case without an actual camera, unlike this
+      # cascade check.
+      - name: Smoke-test the real binary's cascade-load-failure path
+        working-directory: build
+        run: |
+          set +e
+          output="$(./focus_monitor /nonexistent/cascade.xml 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ] || ! grep -q "Failed to load face cascade from: /nonexistent/cascade.xml" <<< "$output"; then
+            echo "Expected exit code 1 with a 'Failed to load face cascade' message, got status $status and:" >&2
+            echo "$output" >&2
+            exit 1
+          fi
+          echo "a bad cascade path exited 1 with the expected message, even with no display available"
