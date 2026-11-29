@@ -2,6 +2,7 @@
 #define FOCUS_MONITOR_SESSION_LOGGER_H_
 
 #include <chrono>
+#include <cmath>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
@@ -110,6 +111,21 @@ inline std::optional<SessionLogStats> ReadSessionLogStats(const std::string& pat
       std::size_t focus_percent_consumed = 0;
       const double focus_percent = std::stod(focus_percent_field, &focus_percent_consumed);
       if (focus_percent_consumed != focus_percent_field.size()) {
+        continue;
+      }
+      // std::stod also "succeeds" (full field consumed, no exception) on
+      // "nan"/"inf"/"-inf" -- config.h's own comment on its timing flags
+      // already names this exact hazard for the CLI parsing side, but a
+      // hand-edited or truncated-write log line can carry the same values
+      // straight into this file's own arithmetic. Unlike a plain garbage
+      // value, which would just be skipped by the checks above, a NaN
+      // here doesn't stay confined to the line it came from: added into
+      // total_duration_seconds it makes every later addition NaN too, so
+      // one such line silently turns the whole log's "Total tracked
+      // time" into "nan" even though every other session on record is
+      // perfectly valid. Rejecting it here keeps it a per-line skip
+      // instead of a whole-file poison.
+      if (!std::isfinite(duration) || !std::isfinite(focus_percent)) {
         continue;
       }
       ++stats.session_count;

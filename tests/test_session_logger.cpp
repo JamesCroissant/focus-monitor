@@ -194,6 +194,35 @@ void LineWithTrailingGarbageAfterANumberIsSkipped() {
   std::filesystem::remove(path);
 }
 
+// std::stod also "succeeds" (no exception, the whole field consumed) on
+// "nan"/"inf"/"-inf" -- a value LineWithTrailingGarbageAfterANumberIsSkipped's
+// style of check doesn't catch, since there's no trailing garbage to
+// notice. Unlike an ordinary malformed line, a NaN here isn't just
+// wrong on its own line: added into total_duration_seconds it makes
+// every later addition NaN too, so without this check a single such
+// line would poison total_duration_seconds (and the average derived
+// from it) for the whole file, not just get skipped like the malformed
+// lines above.
+void LineWithNonFiniteDurationIsSkippedRatherThanPoisoningTheTotal() {
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "focus_monitor_test_stats_nonfinite.csv";
+  std::ofstream out(path);
+  out << "ended_at,duration_seconds,focus_percent\n"
+      << "2024-01-02T03:04:05Z,100.0,80.0\n"
+      << "2024-01-02T03:04:05Z,nan,50.0\n"
+      << "2024-01-02T03:04:05Z,inf,50.0\n"
+      << "2024-01-02T03:04:05Z,200.0,60.0\n";
+  out.close();
+
+  const auto stats = ReadSessionLogStats(path.string());
+  CHECK(stats.has_value());
+  CHECK(stats->session_count == 2);
+  CHECK_NEAR(stats->total_duration_seconds, 300.0, 1e-9);
+  CHECK_NEAR(stats->average_focus_percent, 66.666666666666671, 1e-6);
+
+  std::filesystem::remove(path);
+}
+
 }  // namespace
 
 int main() {
@@ -209,5 +238,6 @@ int main() {
   RUN_TEST(StatsWithOnlyZeroDurationSessionsAveragesToZero);
   RUN_TEST(MalformedLineIsSkippedRatherThanAborting);
   RUN_TEST(LineWithTrailingGarbageAfterANumberIsSkipped);
+  RUN_TEST(LineWithNonFiniteDurationIsSkippedRatherThanPoisoningTheTotal);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }
