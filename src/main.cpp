@@ -148,6 +148,17 @@ int main(int argc, char** argv) {
   if (config.camera_height_px > 0) {
     camera.set(cv::CAP_PROP_FRAME_HEIGHT, config.camera_height_px);
   }
+  // Read back what the camera actually granted, not just what was asked
+  // for -- cv::VideoCapture::set() above is best-effort (see its own
+  // comment), so --width/--height (or even the camera's own unrequested
+  // default) can silently end up as something else entirely. Printed
+  // once, unconditionally (not just when --width/--height were passed):
+  // the default resolution a user never asked for is just as worth
+  // knowing as a requested one that didn't stick.
+  std::cout << "[focus-monitor] "
+            << FormatCameraResolutionLine(static_cast<int>(camera.get(cv::CAP_PROP_FRAME_WIDTH)),
+                                           static_cast<int>(camera.get(cv::CAP_PROP_FRAME_HEIGHT)))
+            << std::endl;
 
   InstallShutdownSignalHandlers();
 

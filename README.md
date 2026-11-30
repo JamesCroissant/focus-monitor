@@ -59,6 +59,13 @@ C++ / OpenCV を用いて、カメラ映像から人の顔を検出し、パソ�
 - カメラの解像度自体も `--width`/`--height` で指定できる(既定はカメラの
   デフォルト解像度のまま)。上記の `--min-face-size` の最適値が解像度に
   依存する以上、解像度そのものを変更する手段が無いのは片手落ちだった。
+  `cv::VideoCapture::set` へのリクエストはベストエフォートであり、ドライバが
+  指定した値を無視したり別の値になったりすることがあるため、起動時に実際に
+  取得できた解像度を `[focus-monitor] Camera resolution: 幅x高さ` という形で
+  コンソールに1行表示する(`src/display_format.h` の `FormatCameraResolutionLine`)。
+  `--width`/`--height` を指定した場合も、何も指定せずカメラの既定解像度の
+  ままにした場合も、プレビューウィンドウを目で見る以外に実際の解像度を
+  確認する手段がこれまで無かった。
 - `detectMultiScale` のもう2つのパラメータ、`scaleFactor`(`--scale-factor`、
   既定 1.1)と `minNeighbors`(`--min-neighbors`、既定 4)もコマンドラインから
   変更できる。これまで main.cpp 内に固定値として埋め込まれていたが、
@@ -279,7 +286,8 @@ delay 経過後の全呼び出しで発火することの確認を含む)、`Con
 (カスケードファイルの探索順)、`ConsecutiveFailureGuard`(連続失敗回数のしきい値
 判定)、`display_format`(画面オーバーレイの2行 -- `FormatStatusLine`/
 `FormatRatioLine` -- のフォーマット。パーセント表示は四捨五入ではなく切り捨て
-であることも含む)、`DisplayAvailable`(`DISPLAY`/`WAYLAND_DISPLAY` のどちらかが
+であることも含む。起動時に実際のカメラ解像度を表示する `FormatCameraResolutionLine`
+のフォーマットも同様にここでテストしている)、`DisplayAvailable`(`DISPLAY`/`WAYLAND_DISPLAY` のどちらかが
 空でない値で設定されていれば利用可能と判定するロジック)は、カメラや OpenCV に
 依存しない純粋なロジックなので、外部テスト
 フレームワークを追加せず、`tests/test_framework.h` の小さな自作ハーネスと

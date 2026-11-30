@@ -39,6 +39,18 @@ void TruncatesRatherThanRoundsThePercentage() {
   CHECK(FormatRatioLine(0.129) == "Focus rate: 12%");
 }
 
+void FormatsCameraResolution() {
+  CHECK(FormatCameraResolutionLine(1280, 720) == "Camera resolution: 1280x720");
+}
+
+// Not every webcam's default happens to be a "nice" 16:9 size -- a
+// non-standard or oddly-cropped resolution (what a driver grants instead
+// of what --width/--height asked for, say) should format exactly the
+// same way as any other pair of numbers, not trigger any special-casing.
+void FormatsAnUnusualResolutionTheSameWay() {
+  CHECK(FormatCameraResolutionLine(641, 1) == "Camera resolution: 641x1");
+}
+
 }  // namespace
 
 int main() {
@@ -49,5 +61,7 @@ int main() {
   RUN_TEST(FormatsZeroPercentRatio);
   RUN_TEST(FormatsFullPercentRatio);
   RUN_TEST(TruncatesRatherThanRoundsThePercentage);
+  RUN_TEST(FormatsCameraResolution);
+  RUN_TEST(FormatsAnUnusualResolutionTheSameWay);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }
