@@ -65,6 +65,20 @@ struct Config {
   // instead of opening the camera at all (see session_logger.h's
   // ReadSessionLogStats).
   bool show_stats = false;
+  // How many consecutive empty frames main.cpp's capture loop tolerates
+  // (each retried after a short delay) before giving up and treating
+  // the camera as actually disconnected, rather than just having hit a
+  // momentary decode hiccup or buffer underrun (see
+  // ConsecutiveFailureGuard). Same gap min_face_size_px/scale_factor/
+  // min_neighbors/camera_width_px/camera_height_px's own comments above
+  // already describe for their own values: this was left hardcoded in
+  // main.cpp while almost every other previously-fixed constant in this
+  // file was already made configurable, even though the right value is
+  // just as environment-dependent -- a USB camera on a slow or shared
+  // bus may need more tolerance for transient hiccups than a fast
+  // built-in one, and there was no way to adjust it without
+  // recompiling.
+  int max_consecutive_empty_frames = 30;
 };
 
 struct ParseArgsResult {
@@ -94,7 +108,8 @@ constexpr double kMaxTimingSeconds = 1e9;
 // `--camera N`, `--grace-period SECONDS`, `--alert-delay SECONDS`,
 // `--alert-interval SECONDS`, `--session-log PATH`, `--no-session-log`,
 // `--min-face-size PX`, `--max-face-size PX`, `--width PX`, `--height PX`,
-// `--scale-factor FACTOR`, `--min-neighbors N`, and `--stats`. On any error
+// `--scale-factor FACTOR`, `--min-neighbors N`,
+// `--max-consecutive-empty-frames N`, and `--stats`. On any error
 // (unknown flag, missing value, a value that doesn't parse as a number, a
 // timing value that isn't finite, negative, or too large (see
 // kMaxTimingSeconds), a non-positive face size, a scale factor that isn't
@@ -259,6 +274,16 @@ inline ParseArgsResult ParseArgs(const std::vector<std::string>& args) {
         return result;
       }
       result.config.max_face_size_px = *px;
+    } else if (arg == "--max-consecutive-empty-frames") {
+      const auto value = next_value(i, arg);
+      if (!value) {
+        return result;
+      }
+      const auto frames = parse_positive_int(arg, *value);
+      if (!frames) {
+        return result;
+      }
+      result.config.max_consecutive_empty_frames = *frames;
     } else if (arg == "--min-neighbors") {
       const auto value = next_value(i, arg);
       if (!value) {

@@ -31,9 +31,9 @@ DurationT SecondsToDuration(double seconds) {
 // A single empty frame can happen transiently on an otherwise healthy
 // camera (a momentary decode hiccup, a buffer underrun); only this many
 // in a row, with no real frame in between, is treated as the camera
-// having actually disconnected. ~300ms of consecutive failures at the
-// retry delay below.
-constexpr int kMaxConsecutiveEmptyFrames = 30;
+// having actually disconnected. The threshold itself now comes from
+// config.max_consecutive_empty_frames (see its own comment in config.h);
+// only the retry delay between attempts is still fixed here.
 constexpr auto kEmptyFrameRetryDelay = std::chrono::milliseconds(10);
 
 // Distinguishes "the camera actually failed mid-session" from every other
@@ -55,7 +55,8 @@ void PrintUsage(const char* program_name, std::ostream& out) {
          " [--alert-delay SECONDS] [--alert-interval SECONDS]"
          " [--session-log PATH] [--no-session-log]"
          " [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX]"
-         " [--scale-factor FACTOR] [--min-neighbors N] [--stats]"
+         " [--scale-factor FACTOR] [--min-neighbors N]"
+         " [--max-consecutive-empty-frames N] [--stats]"
          " [--help]"
       << std::endl;
 }
@@ -176,13 +177,13 @@ int main(int argc, char** argv) {
   cv::Mat frame;
   cv::Mat gray;
   std::vector<cv::Rect> faces;
-  ConsecutiveFailureGuard empty_frame_guard(kMaxConsecutiveEmptyFrames);
+  ConsecutiveFailureGuard empty_frame_guard(config.max_consecutive_empty_frames);
   bool camera_disconnected = false;
   while (!ShutdownFlag::Instance().Requested()) {
     camera >> frame;
     if (frame.empty()) {
       if (empty_frame_guard.RecordFailure()) {
-        std::cerr << "Camera: " << kMaxConsecutiveEmptyFrames
+        std::cerr << "Camera: " << config.max_consecutive_empty_frames
                    << " consecutive empty frames -- giving up" << std::endl;
         camera_disconnected = true;
         break;

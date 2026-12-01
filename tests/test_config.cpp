@@ -337,6 +337,35 @@ void TimingValueExceedingSaneRangeIsRejected() {
   CHECK(!ParseArgs({"--alert-interval", "1e20"}).ok);
 }
 
+// Same gap min-face-size/scale-factor/min-neighbors/width/height's own
+// tests above already cover for their values -- this was the one
+// remaining tunable main.cpp still hardcoded instead of exposing.
+void MaxConsecutiveEmptyFramesDefaultsToThirty() {
+  const auto result = ParseArgs({});
+  CHECK(result.ok);
+  CHECK(result.config.max_consecutive_empty_frames == 30);
+}
+
+void MaxConsecutiveEmptyFramesFlagOverridesTheDefault() {
+  const auto result = ParseArgs({"--max-consecutive-empty-frames", "5"});
+  CHECK(result.ok);
+  CHECK(result.config.max_consecutive_empty_frames == 5);
+}
+
+// Fed straight into ConsecutiveFailureGuard's constructor, where a
+// non-positive threshold would mean "give up on literally the first
+// empty frame" (0) or never even compile-time-obviously-wrong but
+// still nonsensical (negative) -- same category of check
+// NonPositiveMinFaceSizeIsRejected already applies to --min-face-size.
+void NonPositiveMaxConsecutiveEmptyFramesIsRejected() {
+  CHECK(!ParseArgs({"--max-consecutive-empty-frames", "0"}).ok);
+  CHECK(!ParseArgs({"--max-consecutive-empty-frames", "-5"}).ok);
+}
+
+void MaxConsecutiveEmptyFramesWithTrailingGarbageIsRejected() {
+  CHECK(!ParseArgs({"--max-consecutive-empty-frames", "5abc"}).ok);
+}
+
 }  // namespace
 
 int main() {
@@ -381,5 +410,9 @@ int main() {
   RUN_TEST(NegativeTimingValueIsRejected);
   RUN_TEST(ZeroTimingValueIsAccepted);
   RUN_TEST(TimingValueExceedingSaneRangeIsRejected);
+  RUN_TEST(MaxConsecutiveEmptyFramesDefaultsToThirty);
+  RUN_TEST(MaxConsecutiveEmptyFramesFlagOverridesTheDefault);
+  RUN_TEST(NonPositiveMaxConsecutiveEmptyFramesIsRejected);
+  RUN_TEST(MaxConsecutiveEmptyFramesWithTrailingGarbageIsRejected);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }

@@ -80,7 +80,11 @@ C++ / OpenCV を用いて、カメラ映像から人の顔を検出し、パソ�
   (`[minSize, maxSize]`)が空になり何も検出されなくなるため、その矛盾は
   起動時のエラーとして拒否する。
 - カメラから一時的に空フレームを受け取っても即座には終了せず、最大30回連続
-  (`src/consecutive_failure_guard.h`、既定の再試行間隔10msで約300ms相当)まで
+  (`src/consecutive_failure_guard.h`、既定の再試行間隔10msで約300ms相当。
+  回数自体も `--max-consecutive-empty-frames` で変更できる -- USB接続や
+  共有バス経由のカメラは内蔵カメラより一時的な取得失敗が起きやすい場合が
+  あり、どれだけ許容すべきかは環境依存である以上、他の検出パラメータと
+  同様に再コンパイルせず調整する手段が必要だった)まで
   再試行してから本当にカメラが切断されたと判断する。健全なカメラでも起こり得る
   1フレームだけの取得失敗で、セッション全体を打ち切ってしまうことを防ぐ。
 - セッション中にカメラが切断されて終了した場合は、`q`/ESC や `Ctrl-C`/`kill` に
@@ -183,7 +187,8 @@ systemctl --user enable --now focus-monitor.service
     [--alert-interval SECONDS] \
     [--session-log PATH] [--no-session-log] \
     [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX] \
-    [--scale-factor FACTOR] [--min-neighbors N] [--stats] [--help]
+    [--scale-factor FACTOR] [--min-neighbors N] \
+    [--max-consecutive-empty-frames N] [--stats] [--help]
 ```
 
 - `--camera N`: 使用するカメラのデバイス番号(既定 0)。負の値はエラーになる。
@@ -227,6 +232,9 @@ systemctl --user enable --now focus-monitor.service
 - `--min-neighbors N`: `detectMultiScale` が1つの候補領域を実際の顔として
   採用するために必要な近傍矩形数(既定 4)。値を大きくするほど誤検出は
   減るが検出漏れが増えやすくなる。1 以上の整数のみ受け付ける。
+- `--max-consecutive-empty-frames N`: カメラから空フレームが何回連続したら
+  本当に切断されたと判断するか(既定 30、既定の再試行間隔10msで約300ms相当。
+  `src/consecutive_failure_guard.h`)。正の整数のみ受け付ける。
 - `--stats`: カメラを一切開かず、`--session-log`(既定 `focus_sessions.csv`)の
   これまでの履歴を集計して表示し、終了する。セッション数・合計追跡時間・
   平均集中率(各セッションの長さで重み付けした平均。10分@90%のセッションは
