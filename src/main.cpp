@@ -5,7 +5,6 @@
 #include <iomanip>
 #include <iostream>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include <cstdlib>
@@ -33,7 +32,9 @@ DurationT SecondsToDuration(double seconds) {
 // in a row, with no real frame in between, is treated as the camera
 // having actually disconnected. The threshold itself now comes from
 // config.max_consecutive_empty_frames (see its own comment in config.h);
-// only the retry delay between attempts is still fixed here.
+// only the retry delay between attempts is still fixed here. Also
+// doubles as the capture loop's cv::waitKey() timeout during a retry
+// (see its own call site below), not just a plain sleep duration.
 constexpr auto kEmptyFrameRetryDelay = std::chrono::milliseconds(10);
 
 // Distinguishes "the camera actually failed mid-session" from every other
@@ -188,7 +189,24 @@ int main(int argc, char** argv) {
         camera_disconnected = true;
         break;
       }
-      std::this_thread::sleep_for(kEmptyFrameRetryDelay);
+      // cv::waitKey(), not std::this_thread::sleep_for(): OpenCV's
+      // highgui windows only process their own event queue (X11/Wayland
+      // redraws, window-manager pings, and reading a pressed key) when
+      // cv::waitKey()/cv::imshow() actually run. A plain sleep_for()
+      // here waits the same amount of real time but calls neither, so a
+      // run of empty frames -- now stretchable arbitrarily long via
+      // --max-consecutive-empty-frames, not just the original ~300ms --
+      // left the preview window unresponsive to the window manager and
+      // silently dropped any 'q'/ESC pressed during that stretch, not
+      // deferred it: cv::waitKey() was never called again until a real
+      // frame arrived to read it back. waitKey(ms) already blocks for
+      // up to `ms` doing exactly this, so it replaces the delay outright
+      // instead of running alongside it.
+      const int key =
+          cv::waitKey(static_cast<int>(kEmptyFrameRetryDelay.count())) & 0xFF;
+      if (key == 'q' || key == 27) {
+        break;
+      }
       continue;
     }
     empty_frame_guard.RecordSuccess();
