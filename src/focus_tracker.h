@@ -57,7 +57,12 @@ class FocusTracker {
     return std::chrono::duration<double>(now - state_changed_at_).count();
   }
 
-  // Fraction of elapsed session time spent focused, in [0, 1].
+  // Fraction of elapsed session time spent focused, in [0, 1]. Before
+  // the first Update() call ever advances any elapsed time (total ==
+  // 0, dividing by it would be meaningless), defaults to 1.0 rather
+  // than 0.0 -- consistent with focused_'s own initial value above:
+  // this class treats a session as focused until something actually
+  // demonstrates otherwise, not unfocused by default.
   double FocusRatio() const {
     const double total = focused_seconds_ + unfocused_seconds_;
     return total > 0.0 ? focused_seconds_ / total : 1.0;

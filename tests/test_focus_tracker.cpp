@@ -117,6 +117,19 @@ void ClosingOutWithTheCurrentStateOnlyAdvancesTimeNeverTogglesState() {
   CHECK_NEAR(unfocused_tracker.FocusRatio(), 4.0 / 9.0, 1e-9);
 }
 
+// Before any Update() call ever advances elapsed time, focused_seconds_
+// + unfocused_seconds_ is still exactly 0 -- FocusRatio()'s own
+// total > 0.0 guard exists specifically for this instant, but no
+// existing test ever actually called FocusRatio() this early to
+// exercise it (every other test's first assertion comes after at
+// least one Update() call). Defaults to 1.0, not 0.0, matching
+// focused_'s own initial value: assumed focused until something
+// actually demonstrates otherwise.
+void FocusRatioDefaultsToFullBeforeAnyUpdateCall() {
+  FocusTracker tracker(T(0));
+  CHECK_NEAR(tracker.FocusRatio(), 1.0, 1e-9);
+}
+
 }  // namespace
 
 int main() {
@@ -129,5 +142,6 @@ int main() {
   RUN_TEST(SecondsInCurrentStateTracksTimeSinceTransition);
   RUN_TEST(FocusRatioReflectsTimeSpentInEachState);
   RUN_TEST(ClosingOutWithTheCurrentStateOnlyAdvancesTimeNeverTogglesState);
+  RUN_TEST(FocusRatioDefaultsToFullBeforeAnyUpdateCall);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }
