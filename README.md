@@ -28,7 +28,10 @@ C++ / OpenCV を用いて、カメラ映像から人の顔を検出し、パソ�
   本体のビルド確認と、カメラに依存しない単体テストの実行はできる。`ctest` は
   main.cpp 自体の制御フロー(`--help`/`--stats`/カスケード読み込み/
   ディスプレイチェック/カメラオープンの順序)を一切検証しないため、実際にビルドした
-  バイナリで `--help`(終了コード `0`)、ディスプレイ無し実行(終了コード `1`、
+  バイナリで `--help`(終了コード `0`)、`--version`(終了コード `0`、
+  `focus-monitor <コミットハッシュ>` という形式の出力。CI 環境の実際の
+  コミットハッシュは毎回変わるため、形式のみを確認する)、
+  ディスプレイ無し実行(終了コード `1`、
   "no display available" というエラー文言)、`--stats`(ログが無い場合の終了コード
   `1`、実際のログファイルを読んだ場合に出力される3行の集計結果がちょうど
   `ReadSessionLogStats` の長さ重み付け平均と一致すること)、不正な引数
@@ -194,7 +197,7 @@ systemctl --user enable --now focus-monitor.service
     [--session-log PATH] [--no-session-log] \
     [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX] \
     [--scale-factor FACTOR] [--min-neighbors N] \
-    [--max-consecutive-empty-frames N] [--stats] [--help]
+    [--max-consecutive-empty-frames N] [--stats] [--version] [--help]
 ```
 
 - `--camera N`: 使用するカメラのデバイス番号(既定 0)。負の値はエラーになる。
@@ -253,10 +256,18 @@ systemctl --user enable --now focus-monitor.service
   Total tracked time: 8640s
   Average focus rate: 78.3%
   ```
+- `--version`/`-v`: ビルド元のコミットハッシュを `focus-monitor <hash>` の
+  形式で標準出力に表示して終了する(終了コード `0`)。`--help` と同じく
+  コマンドライン上のどこに書かれていても常に優先される(両方指定された
+  場合は `--help` が勝つ)。バージョン番号は採番・管理していないため、
+  実際にビルドされたコミットそのものを報告する方が有用かつ陳腐化しない
+  (`CMakeLists.txt` がビルド設定時に `git rev-parse --short HEAD` の
+  結果を埋め込む。`git` が無い環境やチェックアウトでない場合は
+  `unknown` にフォールバックする)。
 - `--help`/`-h`: 使用方法を標準出力に表示して終了する(終了コード `0`)。
   コマンドライン上のどこに書かれていても、他のオプションの妥当性に関わらず
   常に優先される(例: `--camera` に値を渡さずに `--help` も渡した場合でも、
-  値不足のエラーではなく使用方法が表示される)。
+  値不足のエラーではなく使用方法が表示される)。`--version` より優先される。
 
 ### セッションログ (`focus_sessions.csv`)
 

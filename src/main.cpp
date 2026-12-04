@@ -9,6 +9,14 @@
 
 #include <cstdlib>
 
+// Set by CMakeLists.txt's target_compile_definitions for the real
+// focus_monitor target (from `git rev-parse --short HEAD` at configure
+// time); this fallback only matters for some other build of main.cpp
+// that doesn't go through this project's own CMakeLists.txt at all.
+#ifndef FOCUS_MONITOR_GIT_COMMIT
+#define FOCUS_MONITOR_GIT_COMMIT "unknown"
+#endif
+
 #include "alert_scheduler.h"
 #include "cascade_resolver.h"
 #include "config.h"
@@ -58,7 +66,7 @@ void PrintUsage(const char* program_name, std::ostream& out) {
          " [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX]"
          " [--scale-factor FACTOR] [--min-neighbors N]"
          " [--max-consecutive-empty-frames N] [--stats]"
-         " [--help]"
+         " [--version] [--help]"
       << std::endl;
 }
 
@@ -72,6 +80,15 @@ int main(int argc, char** argv) {
     // and exit 1, matching how every other command-line tool treats
     // --help rather than looking like the program just failed.
     PrintUsage(argv[0], std::cout);
+    return 0;
+  }
+  if (parsed.version_requested) {
+    // The exact commit this binary was built from (see CMakeLists.txt's
+    // own comment), not an invented semantic version -- same stdout/
+    // exit-0 treatment as --help just above, for the same reason: a
+    // version query is a request this program can always answer, not an
+    // error.
+    std::cout << "focus-monitor " << FOCUS_MONITOR_GIT_COMMIT << std::endl;
     return 0;
   }
   if (!parsed.ok) {

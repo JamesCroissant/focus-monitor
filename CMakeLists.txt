@@ -40,7 +40,39 @@ add_compile_options(-Wall -Wextra -Wshadow -Wpedantic -Werror)
 
 find_package(OpenCV REQUIRED)
 
+# focus_monitor's own --version/-v flag reports exactly which commit it
+# was built from, not an invented semantic version number this project
+# has no established practice of bumping (no CHANGELOG, no release
+# tags) -- far more useful for anyone running this via the systemd unit
+# in packaging/ to know exactly what's deployed, and much less likely
+# to quietly go stale than a hand-maintained version string nobody
+# remembers to update. Resolved once, at configure time, not on every
+# build -- a `cmake --build` after a fresh commit without rerunning
+# `cmake` first will keep reporting the previous commit until the next
+# configure, the normal, well-understood tradeoff of this approach
+# (regenerating it on every single build would need its own script-based
+# step, more machinery than a one-line version string justifies here).
+# Falls back to "unknown" rather than failing the configure step
+# entirely if git isn't on PATH or this checkout isn't actually a git
+# repository (a downloaded source tarball, say) -- a missing version
+# string is a far smaller problem than refusing to build at all over it.
+find_package(Git QUIET)
+set(FOCUS_MONITOR_GIT_COMMIT "unknown")
+if(Git_FOUND)
+  execute_process(
+    COMMAND ${GIT_EXECUTABLE} -C ${CMAKE_CURRENT_SOURCE_DIR} rev-parse --short HEAD
+    OUTPUT_VARIABLE FOCUS_MONITOR_GIT_COMMIT_OUTPUT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+    RESULT_VARIABLE FOCUS_MONITOR_GIT_COMMIT_RESULT)
+  if(FOCUS_MONITOR_GIT_COMMIT_RESULT EQUAL 0 AND FOCUS_MONITOR_GIT_COMMIT_OUTPUT)
+    set(FOCUS_MONITOR_GIT_COMMIT "${FOCUS_MONITOR_GIT_COMMIT_OUTPUT}")
+  endif()
+endif()
+
 add_executable(focus_monitor src/main.cpp)
+target_compile_definitions(focus_monitor PRIVATE
+    FOCUS_MONITOR_GIT_COMMIT="${FOCUS_MONITOR_GIT_COMMIT}")
 # SYSTEM, not just PRIVATE: -Werror above means ANY warning now fails
 # the build, including one that originates inside a header this project
 # doesn't own -- without SYSTEM, a future OpenCV upgrade (CI installs

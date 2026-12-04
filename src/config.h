@@ -89,6 +89,14 @@ struct ParseArgsResult {
   // --help as an immediate, always-available request rather than one
   // more flag that has to coexist with whatever else was typed.
   bool help_requested = false;
+  // Set when the caller passed --version/-v (and --help wasn't also
+  // given -- see ParseArgs's own comment on the order the two are
+  // checked in). Same immediate-priority treatment as help_requested,
+  // just one step below it: a user asking "what version is this" is
+  // making the same kind of always-available request as --help, not
+  // one more flag that has to coexist with everything else on the
+  // command line.
+  bool version_requested = false;
   std::string error;
   Config config;
 };
@@ -123,13 +131,28 @@ constexpr double kMaxTimingSeconds = 1e9;
 // validating (or even looking at) anything else -- the same way every
 // other command-line tool lets --help win regardless of what else was
 // typed alongside it, rather than first complaining about an unrelated
-// bad flag or a missing value.
+// bad flag or a missing value. --version/-v gets the same treatment
+// (`version_requested == true`, `ok == true`, nothing else inspected),
+// checked just after --help so --help still wins if both are passed.
 inline ParseArgsResult ParseArgs(const std::vector<std::string>& args) {
   ParseArgsResult result;
 
   for (const std::string& arg : args) {
     if (arg == "--help" || arg == "-h") {
       result.help_requested = true;
+      return result;
+    }
+  }
+
+  // Checked in its own pass, after --help's but before anything else --
+  // --help still wins if both are somehow passed together (asking "what
+  // does this program do" is a step above asking "which version is
+  // this"), but --version gets the exact same short-circuit treatment
+  // --help already does: immediate and always available, not one more
+  // flag that has to coexist with the rest of argv.
+  for (const std::string& arg : args) {
+    if (arg == "--version" || arg == "-v") {
+      result.version_requested = true;
       return result;
     }
   }

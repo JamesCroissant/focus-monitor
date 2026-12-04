@@ -41,6 +41,22 @@ jobs:
         run: |
           ./focus_monitor --help
           echo "--help exited 0 as expected"
+
+          # --version reports the exact commit it was built from (see
+          # CMakeLists.txt's own comment) -- checked here for its shape
+          # ("focus-monitor <commit>", not the "unknown" fallback), not
+          # an exact hash, since that changes on every commit including
+          # this one. actions/checkout@v4 always leaves a real .git
+          # directory in place (even with its default shallow fetch), so
+          # `git rev-parse --short HEAD` inside CMakeLists.txt's own
+          # execute_process should never actually hit that fallback here.
+          version_output="$(./focus_monitor --version)"
+          if ! grep -qE '^focus-monitor [0-9a-f]+$' <<< "$version_output"; then
+            echo "Expected 'focus-monitor <commit>', got: $version_output" >&2
+            exit 1
+          fi
+          echo "--version exited 0 with the expected 'focus-monitor <commit>' shape"
+
           set +e
           output="$(./focus_monitor 2>&1)"
           status=$?

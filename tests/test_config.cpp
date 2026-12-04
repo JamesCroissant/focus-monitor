@@ -294,6 +294,40 @@ void HelpFlagTakesPriorityOverAnInvalidFlag() {
   CHECK(ParseArgs({"--camera", "--help"}).help_requested);
 }
 
+void LongVersionFlagSetsVersionRequested() {
+  const auto result = ParseArgs({"--version"});
+  CHECK(result.ok);
+  CHECK(result.version_requested);
+  CHECK(!result.help_requested);
+}
+
+void ShortVersionFlagSetsVersionRequested() {
+  const auto result = ParseArgs({"-v"});
+  CHECK(result.ok);
+  CHECK(result.version_requested);
+}
+
+// Same immediate-priority treatment as --help's own test above, just for
+// --version instead.
+void VersionFlagTakesPriorityOverAnInvalidFlag() {
+  CHECK(ParseArgs({"--not-a-real-flag", "--version"}).version_requested);
+  CHECK(ParseArgs({"--version", "--not-a-real-flag"}).version_requested);
+  CHECK(ParseArgs({"--camera", "--version"}).version_requested);
+}
+
+// --help is checked first (see ParseArgs's own comment on the order),
+// so when both are somehow passed together, --help should win --
+// version_requested must stay false, not just help_requested true.
+void HelpFlagTakesPriorityOverVersionFlag() {
+  const auto help_then_version = ParseArgs({"--help", "--version"});
+  CHECK(help_then_version.help_requested);
+  CHECK(!help_then_version.version_requested);
+
+  const auto version_then_help = ParseArgs({"--version", "--help"});
+  CHECK(version_then_help.help_requested);
+  CHECK(!version_then_help.version_requested);
+}
+
 // std::stod parses "nan"/"inf"/"-inf" as a clean, no-exception success --
 // none of them mean anything as a duration, and letting one through would
 // eventually hit a std::chrono::duration_cast from a double that can't be
@@ -406,6 +440,10 @@ int main() {
   RUN_TEST(LongHelpFlagSetsHelpRequested);
   RUN_TEST(ShortHelpFlagSetsHelpRequested);
   RUN_TEST(HelpFlagTakesPriorityOverAnInvalidFlag);
+  RUN_TEST(LongVersionFlagSetsVersionRequested);
+  RUN_TEST(ShortVersionFlagSetsVersionRequested);
+  RUN_TEST(VersionFlagTakesPriorityOverAnInvalidFlag);
+  RUN_TEST(HelpFlagTakesPriorityOverVersionFlag);
   RUN_TEST(NonFiniteTimingValueIsRejected);
   RUN_TEST(NegativeTimingValueIsRejected);
   RUN_TEST(ZeroTimingValueIsAccepted);
