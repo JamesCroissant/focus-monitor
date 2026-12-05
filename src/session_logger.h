@@ -143,22 +143,34 @@ inline std::optional<SessionLogStats> ReadSessionLogStats(const std::string& pat
 }
 
 // Appends one line (FormatSessionSummaryLine(summary) + "\n") to `path`,
-// writing a CSV header first if the file doesn't exist yet (so a fresh
-// log is self-describing, and an existing one never gets a duplicate
-// header). Best-effort: a session's own tracking must never crash because
-// logging couldn't open a file (e.g. the containing directory doesn't
-// exist), so this returns false instead of throwing.
+// writing a CSV header first if the file doesn't already have one (so a
+// fresh log is self-describing, and an existing one never gets a
+// duplicate header). Best-effort: a session's own tracking must never
+// crash because logging couldn't open a file (e.g. the containing
+// directory doesn't exist), so this returns false instead of throwing.
 inline bool AppendSessionSummary(const std::string& path, const SessionSummary& summary) {
-  const bool file_exists = [&] {
+  // "Already has a header" is not the same question as "exists" --
+  // `--session-log` can legitimately point at a file that already
+  // exists but is entirely empty (0 bytes), e.g. one `mktemp` just
+  // created, or one left behind by a previous run that crashed right
+  // after creating it but before writing anything. Checking existence
+  // alone would skip the header write in exactly that case, silently
+  // leaving the first (and every later) line of a "self-describing" CSV
+  // file with no header at all -- confirmed directly: writing one
+  // summary to a pre-touched empty file produced a header-less data
+  // line. peek() past EOF on an empty-but-successfully-opened stream is
+  // exactly the condition that distinguishes "exists with no content
+  // yet" from "exists with at least the header already in it."
+  const bool file_already_has_a_header = [&] {
     std::ifstream probe(path);
-    return probe.good();
+    return probe.good() && probe.peek() != std::ifstream::traits_type::eof();
   }();
 
   std::ofstream out(path, std::ios::app);
   if (!out) {
     return false;
   }
-  if (!file_exists) {
+  if (!file_already_has_a_header) {
     out << "ended_at,duration_seconds,focus_percent\n";
   }
   out << FormatSessionSummaryLine(summary) << "\n";

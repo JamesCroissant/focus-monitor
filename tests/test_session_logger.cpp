@@ -62,6 +62,30 @@ void AppendingToANewFileWritesHeaderThenOneLine() {
   std::filesystem::remove(path);
 }
 
+// A pre-existing but entirely empty (0-byte) file is a real precondition
+// -- one `mktemp` just created, or one left behind by a previous run
+// that crashed right after creating the file but before writing
+// anything -- distinct from "doesn't exist" even though both leave
+// nothing to read back. Must still get the header: AppendSessionSummary
+// used to check existence alone, which treated this exact case as
+// "already has a header" and silently produced a header-less CSV.
+void AppendingToAPreExistingEmptyFileStillWritesTheHeader() {
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "focus_monitor_test_session_log_empty.csv";
+  std::filesystem::remove(path);
+  std::ofstream(path).close();  // create a real, empty file at this path
+  CHECK(std::filesystem::exists(path));
+  CHECK(std::filesystem::file_size(path) == 0);
+
+  const bool ok = AppendSessionSummary(path.string(), MakeSummary());
+  CHECK(ok);
+
+  const std::string contents = ReadFile(path);
+  CHECK(contents == "ended_at,duration_seconds,focus_percent\n2024-01-02T03:04:05Z,123.5,87.6\n");
+
+  std::filesystem::remove(path);
+}
+
 void AppendingToAnExistingFileDoesNotDuplicateTheHeader() {
   const std::filesystem::path path =
       std::filesystem::temp_directory_path() / "focus_monitor_test_session_log_existing.csv";
@@ -230,6 +254,7 @@ int main() {
   RUN_TEST(ZeroFocusRatioFormatsAsZeroPercent);
   RUN_TEST(FullFocusRatioFormatsAsHundredPercent);
   RUN_TEST(AppendingToANewFileWritesHeaderThenOneLine);
+  RUN_TEST(AppendingToAPreExistingEmptyFileStillWritesTheHeader);
   RUN_TEST(AppendingToAnExistingFileDoesNotDuplicateTheHeader);
   RUN_TEST(WritingToAnUnwritableDirectoryFailsWithoutThrowing);
   RUN_TEST(ReadingStatsFromAMissingFileReturnsNullopt);
