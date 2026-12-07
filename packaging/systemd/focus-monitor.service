@@ -18,8 +18,9 @@ WorkingDirectory=%h/focus-monitor
 ExecStart=%h/focus-monitor/build/focus_monitor
 
 # README's own "終了コード" section explains the three exit codes this is
-# built around: 0 (q/ESC, Ctrl-C/kill, --help, --stats -- the user's own
-# intentional exit, or a request that never even opens the camera) and 1
+# built around: 0 (q/ESC, Ctrl-C/kill, --help, --version, --stats -- the
+# user's own intentional exit, or a request that never even opens the
+# camera) and 1
 # (a startup error: bad arguments, no display available, the cascade
 # file failing to load, the camera failing to open) are both something
 # retrying won't fix on its own, so both count as "success" here via
