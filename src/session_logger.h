@@ -62,6 +62,21 @@ struct SessionLogStats {
   double average_focus_percent = 0.0;
 };
 
+// Upper bound on a single session's duration_seconds field, in seconds
+// (~31.7 years) -- mirrors config.h's own kMaxTimingSeconds, and for the
+// same reason: no real focus-monitor session will ever come anywhere
+// close to it, but main.cpp's --stats output casts total_duration_seconds
+// to a long long, and a finite-but-implausibly-large value (a hand-edited
+// log line, say) overflows that cast -- undefined behavior, not just a
+// weird-looking number -- confirmed directly with
+// -fsanitize=float-cast-overflow flagging exactly that on a "1e300"
+// duration field. A single such line passes both the earlier consumed-
+// fully and isfinite() checks (it's a clean, finite number, just an
+// absurd one), so neither of those catches it; this bound does.
+// Negative durations are rejected by the same check -- never legitimate
+// either, and cheap to cover alongside the upper bound.
+constexpr double kMaxPlausibleDurationSeconds = 1e9;
+
 // Reads back every line AppendSessionSummary has ever appended to `path`
 // and summarizes it. Returns std::nullopt if `path` doesn't exist or
 // can't be opened -- distinct from a SessionLogStats with
@@ -126,6 +141,15 @@ inline std::optional<SessionLogStats> ReadSessionLogStats(const std::string& pat
       // perfectly valid. Rejecting it here keeps it a per-line skip
       // instead of a whole-file poison.
       if (!std::isfinite(duration) || !std::isfinite(focus_percent)) {
+        continue;
+      }
+      // A finite but implausible duration (negative, or large enough to
+      // overflow main.cpp's --stats cast to long long -- see
+      // kMaxPlausibleDurationSeconds's own comment) is just as malformed
+      // as a non-finite one; the checks above only ever confirmed it
+      // parses cleanly as *some* number, not that the number itself
+      // makes sense as a session length.
+      if (duration < 0.0 || duration > kMaxPlausibleDurationSeconds) {
         continue;
       }
       ++stats.session_count;

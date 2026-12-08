@@ -303,7 +303,11 @@ delay 経過後の全呼び出しで発火することの確認を含む)、`Con
 は先頭の数値部分だけを読み取って残りを無視してしまうため)や、`nan`/`inf`の
 ような有限でない値の行(`std::stod`はこれらも例外を出さず読み取ってしまうが、
 `total_duration_seconds`への積算に混ざると以降の計算結果が全てNaNになるため、
-他の行と同じく壊れた行としてスキップする必要がある)も壊れた行として
+他の行と同じく壊れた行としてスキップする必要がある)、さらに負の値や
+極端に大きい(が有限な)値の行(`--stats`実行時に`main.cpp`が
+`total_duration_seconds`を`long long`へキャストする際、桁が大きすぎると
+未定義動作になる -- `-fsanitize=float-cast-overflow`で直接確認済み)も
+壊れた行として
 スキップされることを含む)、
 `EscapeForShell`
 (`notify-send` コマンド文字列へ埋め込む前のシェルエスケープ)、`BuildNotifySendCommand`

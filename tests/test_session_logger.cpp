@@ -247,6 +247,35 @@ void LineWithNonFiniteDurationIsSkippedRatherThanPoisoningTheTotal() {
   std::filesystem::remove(path);
 }
 
+// Unlike nan/inf, an implausibly large (but perfectly finite) duration
+// passes both the consumed-fully check and std::isfinite() -- it's a
+// clean, valid-looking number, just an absurd one. main.cpp's --stats
+// output casts total_duration_seconds to a long long, which overflows
+// (undefined behavior, confirmed directly with
+// -fsanitize=float-cast-overflow) once a single line's duration gets
+// anywhere near that cast's limits. A negative duration is just as
+// nonsensical a session length, even though its magnitude alone
+// wouldn't overflow the cast.
+void LineWithImplausibleDurationIsSkippedRatherThanOverflowing() {
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "focus_monitor_test_stats_implausible.csv";
+  std::ofstream out(path);
+  out << "ended_at,duration_seconds,focus_percent\n"
+      << "2024-01-02T03:04:05Z,100.0,80.0\n"
+      << "2024-01-02T03:04:05Z,1e300,50.0\n"
+      << "2024-01-02T03:04:05Z,-5.0,50.0\n"
+      << "2024-01-02T03:04:05Z,200.0,60.0\n";
+  out.close();
+
+  const auto stats = ReadSessionLogStats(path.string());
+  CHECK(stats.has_value());
+  CHECK(stats->session_count == 2);
+  CHECK_NEAR(stats->total_duration_seconds, 300.0, 1e-9);
+  CHECK_NEAR(stats->average_focus_percent, 66.666666666666671, 1e-6);
+
+  std::filesystem::remove(path);
+}
+
 }  // namespace
 
 int main() {
@@ -264,5 +293,6 @@ int main() {
   RUN_TEST(MalformedLineIsSkippedRatherThanAborting);
   RUN_TEST(LineWithTrailingGarbageAfterANumberIsSkipped);
   RUN_TEST(LineWithNonFiniteDurationIsSkippedRatherThanPoisoningTheTotal);
+  RUN_TEST(LineWithImplausibleDurationIsSkippedRatherThanOverflowing);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }
