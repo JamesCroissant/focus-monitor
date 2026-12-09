@@ -120,11 +120,13 @@ constexpr double kMaxTimingSeconds = 1e9;
 // `--max-consecutive-empty-frames N`, and `--stats`. On any error
 // (unknown flag, missing value, a value that doesn't parse as a number, a
 // timing value that isn't finite, negative, or too large (see
-// kMaxTimingSeconds), a non-positive face size, a scale factor that isn't
-// finite or isn't greater than 1.0, a non-positive neighbor count, a
-// --max-face-size smaller than --min-face-size, more than one positional
-// argument), returns `ok == false` with a human-readable `error` and an
-// unspecified `config`.
+// kMaxTimingSeconds), a non-positive value for --min-face-size/
+// --max-face-size/--width/--height/--min-neighbors/
+// --max-consecutive-empty-frames (all six share parse_positive_int's same
+// positive-integer check below), a scale factor that isn't finite or
+// isn't greater than 1.0, a --max-face-size smaller than --min-face-size,
+// more than one positional argument), returns `ok == false` with a
+// human-readable `error` and an unspecified `config`.
 //
 // --help/-h anywhere in `args` short-circuits all of the above: returns
 // immediately with `help_requested == true` and `ok == true`, without
