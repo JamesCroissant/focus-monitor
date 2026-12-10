@@ -276,6 +276,35 @@ void LineWithImplausibleDurationIsSkippedRatherThanOverflowing() {
   std::filesystem::remove(path);
 }
 
+// Every focus_percent this program itself ever writes stays in [0, 100]
+// by construction (FocusTracker::FocusRatio() is a plain fraction in
+// [0, 1] -- see FormatSessionSummaryLine's own comment), but nothing
+// enforced that on the way back in before this test: a hand-edited or
+// corrupted line's focus_percent field only needed to be finite and
+// fully-consumed, not plausible, so an out-of-range value sailed
+// straight into weighted_focus_sum and skewed average_focus_percent
+// outside [0, 100] -- without even a "nan" in the printed output to
+// hint something was wrong, unlike the non-finite case just above.
+void LineWithImplausibleFocusPercentIsSkippedRatherThanSkewingTheAverage() {
+  const std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                      "focus_monitor_test_stats_implausible_focus.csv";
+  std::ofstream out(path);
+  out << "ended_at,duration_seconds,focus_percent\n"
+      << "2024-01-02T03:04:05Z,100.0,80.0\n"
+      << "2024-01-02T03:04:05Z,100.0,999999.0\n"
+      << "2024-01-02T03:04:05Z,100.0,-1.0\n"
+      << "2024-01-02T03:04:05Z,100.0,60.0\n";
+  out.close();
+
+  const auto stats = ReadSessionLogStats(path.string());
+  CHECK(stats.has_value());
+  CHECK(stats->session_count == 2);
+  CHECK_NEAR(stats->total_duration_seconds, 200.0, 1e-9);
+  CHECK_NEAR(stats->average_focus_percent, 70.0, 1e-9);
+
+  std::filesystem::remove(path);
+}
+
 }  // namespace
 
 int main() {
@@ -294,5 +323,6 @@ int main() {
   RUN_TEST(LineWithTrailingGarbageAfterANumberIsSkipped);
   RUN_TEST(LineWithNonFiniteDurationIsSkippedRatherThanPoisoningTheTotal);
   RUN_TEST(LineWithImplausibleDurationIsSkippedRatherThanOverflowing);
+  RUN_TEST(LineWithImplausibleFocusPercentIsSkippedRatherThanSkewingTheAverage);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }

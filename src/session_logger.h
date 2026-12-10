@@ -152,6 +152,23 @@ inline std::optional<SessionLogStats> ReadSessionLogStats(const std::string& pat
       if (duration < 0.0 || duration > kMaxPlausibleDurationSeconds) {
         continue;
       }
+      // focus_percent is documented above (SessionSummary::focus_ratio,
+      // FormatSessionSummaryLine) as always written in [0, 100] -- every
+      // line this program itself ever appends stays inside that range by
+      // construction (FocusTracker::FocusRatio() is a plain fraction
+      // in [0, 1]). But nothing here enforced that on the way back in:
+      // a hand-edited or corrupted line with, say, "focus_percent"
+      // "999999" is just as finite and fully-consumed as a real one, so
+      // it sailed through every check above and straight into
+      // weighted_focus_sum -- silently dragging average_focus_percent
+      // far outside [0, 100] (and, unlike a NaN, without even the
+      // tell-tale "nan" in the printed output to hint something's
+      // wrong), the exact same "parses cleanly but isn't a plausible
+      // value" gap duration had before kMaxPlausibleDurationSeconds,
+      // just unguarded on this sibling field instead.
+      if (focus_percent < 0.0 || focus_percent > 100.0) {
+        continue;
+      }
       ++stats.session_count;
       stats.total_duration_seconds += duration;
       weighted_focus_sum += duration * focus_percent;

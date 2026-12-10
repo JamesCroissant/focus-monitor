@@ -306,7 +306,10 @@ delay 経過後の全呼び出しで発火することの確認を含む)、`Con
 他の行と同じく壊れた行としてスキップする必要がある)、さらに負の値や
 極端に大きい(が有限な)値の行(`--stats`実行時に`main.cpp`が
 `total_duration_seconds`を`long long`へキャストする際、桁が大きすぎると
-未定義動作になる -- `-fsanitize=float-cast-overflow`で直接確認済み)も
+未定義動作になる -- `-fsanitize=float-cast-overflow`で直接確認済み)、および
+`focus_percent`が有限ではあるが`[0, 100]`の範囲外(本プログラム自身が書き出す
+値は`FocusTracker::FocusRatio()`が返す`[0, 1]`の比率を100倍したものに限られる
+ため、常にこの範囲に収まる)の行も
 壊れた行として
 スキップされることを含む)、
 `EscapeForShell`
