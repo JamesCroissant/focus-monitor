@@ -1,6 +1,8 @@
 #ifndef FOCUS_MONITOR_DISPLAY_FORMAT_H_
 #define FOCUS_MONITOR_DISPLAY_FORMAT_H_
 
+#include <cmath>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -34,6 +36,31 @@ inline std::string FormatRatioLine(double focus_ratio) {
   return out.str();
 }
 
+// cv::VideoCapture::get(CAP_PROP_FRAME_WIDTH/HEIGHT) returns a double, and
+// main.cpp used to cast that straight to int for FormatCameraResolutionLine
+// below. A well-behaved backend reports a real pixel count, 0 when the
+// property can't be retrieved, or occasionally a negative sentinel like -1
+// for "unsupported" -- all perfectly valid, in-range doubles that should
+// pass straight through unchanged, same as before this existed. But
+// nothing stops a misbehaving backend from reporting a value far outside
+// int's range, or NaN, and converting an out-of-range or non-finite double
+// to int is undefined behavior, not just a nonsensical-looking number --
+// confirmed directly with -fsanitize=float-cast-overflow flagging exactly
+// that on a stand-in 1e300 value, the same hazard class (and same fix
+// shape) as every other externally-sourced double this project has
+// already had to guard before narrowing it (session_logger.h's
+// duration_seconds/focus_percent fields, both fixed this same week).
+// Falls back to 0 -- the same "can't tell" value a well-behaved backend
+// already uses for an unsupported property -- for anything that doesn't
+// survive the cast safely.
+inline int ClampCameraDimensionPx(double value) {
+  if (!std::isfinite(value) || value < static_cast<double>(std::numeric_limits<int>::min()) ||
+      value > static_cast<double>(std::numeric_limits<int>::max())) {
+    return 0;
+  }
+  return static_cast<int>(value);
+}
+
 // "Camera resolution: 1280x720" -- printed once at startup, after the
 // camera is open. cv::VideoCapture::set(CAP_PROP_FRAME_WIDTH/HEIGHT) is
 // only a best-effort request to the driver (README's own --width/
@@ -42,8 +69,8 @@ inline std::string FormatRatioLine(double focus_ratio) {
 // request entirely, and until now main.cpp gave the user no way to
 // actually find out what it ended up with short of eyeballing the
 // preview window. Takes plain ints (the frame size main.cpp actually
-// reads back via cv::VideoCapture::get(), already rounded by OpenCV) so
-// this stays exercisable without a camera, the same reason
+// reads back via cv::VideoCapture::get() and ClampCameraDimensionPx()
+// above) so this stays exercisable without a camera, the same reason
 // FormatStatusLine/FormatRatioLine above take plain values instead of a
 // FocusTracker.
 inline std::string FormatCameraResolutionLine(int width, int height) {

@@ -322,7 +322,15 @@ delay 経過後の全呼び出しで発火することの確認を含む)、`Con
 判定)、`display_format`(画面オーバーレイの2行 -- `FormatStatusLine`/
 `FormatRatioLine` -- のフォーマット。パーセント表示は四捨五入ではなく切り捨て
 であることも含む。起動時に実際のカメラ解像度を表示する `FormatCameraResolutionLine`
-のフォーマットも同様にここでテストしている)、`DisplayAvailable`(`DISPLAY`/`WAYLAND_DISPLAY` のどちらかが
+のフォーマットも同様にここでテストしている。この行が実際に受け取る
+`cv::VideoCapture::get(CAP_PROP_FRAME_WIDTH/HEIGHT)` の戻り値は `double` であり、
+`main.cpp` は以前これを直接 `static_cast<int>` していたが、NaN や int の範囲を
+大きく超える値(ドライバが誤動作した場合など)に対してこのキャストは未定義動作に
+なる -- `-fsanitize=float-cast-overflow` で直接確認済み。この変換を
+`ClampCameraDimensionPx` として切り出し、有限かつ int の範囲内の値はそのまま
+通し(`0` や `-1` のような、プロパティ取得失敗を表す正当な値も含む)、
+そうでない値は同じ「取得できなかった」ことを表す `0` にフォールバックするように
+した。このテストも含む)、`DisplayAvailable`(`DISPLAY`/`WAYLAND_DISPLAY` のどちらかが
 空でない値で設定されていれば利用可能と判定するロジック)は、カメラや OpenCV に
 依存しない純粋なロジックなので、外部テスト
 フレームワークを追加せず、`tests/test_framework.h` の小さな自作ハーネスと

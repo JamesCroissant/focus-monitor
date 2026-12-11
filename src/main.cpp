@@ -175,8 +175,8 @@ int main(int argc, char** argv) {
   // the default resolution a user never asked for is just as worth
   // knowing as a requested one that didn't stick.
   std::cout << "[focus-monitor] "
-            << FormatCameraResolutionLine(static_cast<int>(camera.get(cv::CAP_PROP_FRAME_WIDTH)),
-                                           static_cast<int>(camera.get(cv::CAP_PROP_FRAME_HEIGHT)))
+            << FormatCameraResolutionLine(ClampCameraDimensionPx(camera.get(cv::CAP_PROP_FRAME_WIDTH)),
+                                           ClampCameraDimensionPx(camera.get(cv::CAP_PROP_FRAME_HEIGHT)))
             << std::endl;
 
   InstallShutdownSignalHandlers();

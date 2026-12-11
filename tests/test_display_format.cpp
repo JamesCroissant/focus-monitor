@@ -1,3 +1,5 @@
+#include <limits>
+
 #include "../src/display_format.h"
 #include "test_framework.h"
 
@@ -51,6 +53,34 @@ void FormatsAnUnusualResolutionTheSameWay() {
   CHECK(FormatCameraResolutionLine(641, 1) == "Camera resolution: 641x1");
 }
 
+void ClampCameraDimensionPxPassesThroughAnOrdinaryValue() {
+  CHECK(ClampCameraDimensionPx(720.0) == 720);
+}
+
+// cv::VideoCapture::get() returning 0 ("can't retrieve this property") or
+// a negative sentinel like -1 ("unsupported") are both real, in-range
+// doubles a well-behaved backend can report -- neither is the hazard this
+// function exists to catch, so both have to pass through unchanged
+// rather than being clamped to some other fallback.
+void ClampCameraDimensionPxPassesThroughZeroAndANegativeSentinel() {
+  CHECK(ClampCameraDimensionPx(0.0) == 0);
+  CHECK(ClampCameraDimensionPx(-1.0) == -1);
+}
+
+void ClampCameraDimensionPxFallsBackToZeroForNonFiniteValues() {
+  CHECK(ClampCameraDimensionPx(std::numeric_limits<double>::quiet_NaN()) == 0);
+  CHECK(ClampCameraDimensionPx(std::numeric_limits<double>::infinity()) == 0);
+  CHECK(ClampCameraDimensionPx(-std::numeric_limits<double>::infinity()) == 0);
+}
+
+// A value this far outside int's range would overflow static_cast<int>
+// -- undefined behavior, not just an unlikely resolution -- if it ever
+// reached the plain cast main.cpp used before this function existed.
+void ClampCameraDimensionPxFallsBackToZeroForAnImplausiblyLargeValue() {
+  CHECK(ClampCameraDimensionPx(1e300) == 0);
+  CHECK(ClampCameraDimensionPx(-1e300) == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -63,5 +93,9 @@ int main() {
   RUN_TEST(TruncatesRatherThanRoundsThePercentage);
   RUN_TEST(FormatsCameraResolution);
   RUN_TEST(FormatsAnUnusualResolutionTheSameWay);
+  RUN_TEST(ClampCameraDimensionPxPassesThroughAnOrdinaryValue);
+  RUN_TEST(ClampCameraDimensionPxPassesThroughZeroAndANegativeSentinel);
+  RUN_TEST(ClampCameraDimensionPxFallsBackToZeroForNonFiniteValues);
+  RUN_TEST(ClampCameraDimensionPxFallsBackToZeroForAnImplausiblyLargeValue);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }
