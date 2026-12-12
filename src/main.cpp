@@ -65,7 +65,7 @@ void PrintUsage(const char* program_name, std::ostream& out) {
          " [--session-log PATH] [--no-session-log]"
          " [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX]"
          " [--scale-factor FACTOR] [--min-neighbors N]"
-         " [--max-consecutive-empty-frames N] [--stats]"
+         " [--max-consecutive-empty-frames N] [--stats] [--config PATH]"
          " [--version] [--help]"
       << std::endl;
 }

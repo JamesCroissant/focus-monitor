@@ -46,7 +46,10 @@ C++ / OpenCV を用いて、カメラ映像から人の顔を検出し、パソ�
   以下に挙げるセッションログ・顔検出の最小サイズ・カメラ解像度・`--stats` も
   含めて、カスケードパス以外の設定はすべてコマンドラインオプションで変更できる
   (`src/config.h`、完全な一覧は下記「実行方法」節を参照)。パース処理は
-  OpenCV に依存しないので、こちらも単体テスト済み。
+  OpenCV に依存しないので、こちらも単体テスト済み。これらのオプションは
+  `--config PATH` で指定したテキストファイルからまとめて読み込むこともでき、
+  同じフラグが実際のコマンドライン側にも書かれていればそちらが優先される
+  (下記「実行方法」節の `--config` 自体の説明を参照)。
 - セッション終了時（`q`/ESC での終了、カメラ切断による終了のいずれでも）、セッションの
   長さと集中率を CSV 形式で `focus_sessions.csv`（既定）に1行追記する
   (`src/session_logger.h`)。ログ出力先は `--session-log` で変更、`--no-session-log`
@@ -197,7 +200,7 @@ systemctl --user enable --now focus-monitor.service
     [--session-log PATH] [--no-session-log] \
     [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX] \
     [--scale-factor FACTOR] [--min-neighbors N] \
-    [--max-consecutive-empty-frames N] [--stats] [--version] [--help]
+    [--max-consecutive-empty-frames N] [--stats] [--config PATH] [--version] [--help]
 ```
 
 - `--camera N`: 使用するカメラのデバイス番号(既定 0)。負の値はエラーになる。
@@ -256,6 +259,27 @@ systemctl --user enable --now focus-monitor.service
   Total tracked time: 8640s
   Average focus rate: 78.3%
   ```
+- `--config PATH`: 上記の各オプションと同じフラグを、コマンドラインではなく
+  テキストファイルから読み込む(`src/config.h` の `ReadConfigFileArgs`)。
+  ファイルの各行はコマンドラインに書くのと同じトークン(フラグ名とその値、
+  空白区切り)で、`#` 以降はその行の末尾までコメントとして無視される
+  (行全体がコメントの行や空行も無視される)。ファイルの内容は実際の
+  コマンドライン引数より前に展開されるだけなので、同じフラグが
+  コマンドライン側にも書かれていれば(ファイル内の `--config` 自体の
+  位置に関わらず)常にコマンドライン側の値が優先される -- 他のフラグが
+  重複して指定された場合に後方(この場合は実際のコマンドライン側)が
+  優先されるのと同じ仕組みがそのまま働くだけで、専用の上書き処理を
+  別途持っているわけではない。ファイルが開けない場合はエラーになる。
+
+  ```sh
+  # ~/.focus_monitor.conf
+  --grace-period 3
+  --alert-interval 60
+  --min-face-size 80  # このデスクではカメラが少し遠い
+  ```
+  ```sh
+  $ ./build/focus_monitor --config ~/.focus_monitor.conf
+  ```
 - `--version`/`-v`: ビルド元のコミットハッシュを `focus-monitor <hash>` の
   形式で標準出力に表示して終了する(終了コード `0`)。`--help` と同じく
   コマンドライン上のどこに書かれていても常に優先される(両方指定された
@@ -294,7 +318,11 @@ ended_at,duration_seconds,focus_percent
 
 `FocusTracker`(グレースピリオド・集中率の計算)、`AlertScheduler`(アラートの
 発火タイミング。`--alert-interval 0` が一定間隔での繰り返しではなく、
-delay 経過後の全呼び出しで発火することの確認を含む)、`Config`(コマンドライン引数のパース)、`session_logger`
+delay 経過後の全呼び出しで発火することの確認を含む)、`Config`(コマンドライン引数のパース。
+`--config PATH` によるファイル読み込み -- ファイル側の設定がコマンドライン引数と
+同じように適用されること、コメント行・空行が無視されること、同じフラグが
+コマンドライン側にもあればそちらが優先されること(`--config` 自身がその
+前後どちらにあっても)、ファイルが開けない場合にエラーになることを含む)、`session_logger`
 (セッションサマリの CSV フォーマットとファイル追記 -- ファイルが単に存在しない
 場合だけでなく、既存だが空のファイルに対してもヘッダ行が書き込まれることを含む
 -- 、および `--stats` が使う

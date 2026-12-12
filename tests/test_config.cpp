@@ -1,7 +1,33 @@
+#include <filesystem>
+#include <fstream>
+#include <string>
+
 #include "../src/config.h"
 #include "test_framework.h"
 
 namespace {
+
+// RAII helper for the handful of --config tests below that need a real
+// file on disk -- ParseArgs's own file-reading path (ReadConfigFileArgs)
+// can't be exercised any other way. Mirrors the plain
+// std::filesystem::temp_directory_path()+remove() pattern
+// tests/test_session_logger.cpp already uses for the same reason.
+class TempConfigFile {
+ public:
+  explicit TempConfigFile(const std::string& contents)
+      : path_(std::filesystem::temp_directory_path() / "focus_monitor_test_config.conf") {
+    std::ofstream(path_) << contents;
+  }
+  ~TempConfigFile() { std::filesystem::remove(path_); }
+  const std::string& path() const { return path_string_; }
+
+ private:
+  std::filesystem::path path_;
+  // Cached once, as a std::string, so path() can return a reference
+  // without a dangling temporary -- std::filesystem::path::string()
+  // itself returns by value.
+  std::string path_string_ = path_.string();
+};
 
 void DefaultsWhenNoArgsGiven() {
   const auto result = ParseArgs({});
@@ -400,6 +426,81 @@ void MaxConsecutiveEmptyFramesWithTrailingGarbageIsRejected() {
   CHECK(!ParseArgs({"--max-consecutive-empty-frames", "5abc"}).ok);
 }
 
+void ConfigFileSetsValuesAsIfTheyWereOnTheCommandLine() {
+  const TempConfigFile config("--grace-period 7\n--camera 3\n");
+  const auto result = ParseArgs({"--config", config.path()});
+  CHECK(result.ok);
+  CHECK_NEAR(result.config.grace_period_seconds, 7.0, 1e-9);
+  CHECK(result.config.camera_index == 3);
+}
+
+// '#' starts a comment to the end of its line, even right after real
+// content on the same line -- the same inline-annotation convention
+// README.md documents for the real session log's own CSV header check
+// and this project's other config-like text, and blank lines (or lines
+// that are nothing but a comment) contribute no tokens at all.
+void ConfigFileCommentsAndBlankLinesAreIgnored() {
+  const TempConfigFile config(
+      "# a full-line comment\n"
+      "\n"
+      "--camera 4  # inline comment after a real setting\n"
+      "   \n");
+  const auto result = ParseArgs({"--config", config.path()});
+  CHECK(result.ok);
+  CHECK(result.config.camera_index == 4);
+}
+
+// A flag typed on the actual command line always wins over the same
+// flag set inside --config's file -- the file only ever fills in
+// defaults for whatever the real command line doesn't already specify,
+// not the other way around.
+void CommandLineFlagOverridesTheSameFlagInTheConfigFile() {
+  const TempConfigFile config("--camera 3\n");
+  const auto result = ParseArgs({"--config", config.path(), "--camera", "9"});
+  CHECK(result.ok);
+  CHECK(result.config.camera_index == 9);
+}
+
+// The reverse order (the overriding CLI flag typed before --config)
+// behaves identically -- the file's own tokens are always spliced in
+// ahead of whatever's left of the real command line, regardless of
+// where --config itself happened to appear among them.
+void CommandLineFlagBeforeConfigStillOverridesIt() {
+  const TempConfigFile config("--camera 3\n");
+  const auto result = ParseArgs({"--camera", "9", "--config", config.path()});
+  CHECK(result.ok);
+  CHECK(result.config.camera_index == 9);
+}
+
+void MissingConfigFileIsRejected() {
+  const auto result = ParseArgs({"--config", "/nonexistent/focus_monitor_test.conf"});
+  CHECK(!result.ok);
+}
+
+void ConfigFlagMissingItsValueIsRejected() {
+  CHECK(!ParseArgs({"--config"}).ok);
+}
+
+// A positional cascade path can come from the config file too -- it's
+// just another token in the merged list, with no special-casing of its
+// own in ReadConfigFileArgs.
+void ConfigFileCanSetThePositionalCascadePath() {
+  const TempConfigFile config("my_cascade.xml\n");
+  const auto result = ParseArgs({"--config", config.path()});
+  CHECK(result.ok);
+  CHECK(result.config.cascade_path == "my_cascade.xml");
+}
+
+// An unrecognized flag inside the config file is rejected the exact same
+// way an unrecognized flag on the real command line already is -- no
+// separate validation path, since the file's tokens flow through the
+// same main loop below.
+void UnknownFlagInsideConfigFileIsRejected() {
+  const TempConfigFile config("--not-a-real-flag\n");
+  const auto result = ParseArgs({"--config", config.path()});
+  CHECK(!result.ok);
+}
+
 }  // namespace
 
 int main() {
@@ -452,5 +553,13 @@ int main() {
   RUN_TEST(MaxConsecutiveEmptyFramesFlagOverridesTheDefault);
   RUN_TEST(NonPositiveMaxConsecutiveEmptyFramesIsRejected);
   RUN_TEST(MaxConsecutiveEmptyFramesWithTrailingGarbageIsRejected);
+  RUN_TEST(ConfigFileSetsValuesAsIfTheyWereOnTheCommandLine);
+  RUN_TEST(ConfigFileCommentsAndBlankLinesAreIgnored);
+  RUN_TEST(CommandLineFlagOverridesTheSameFlagInTheConfigFile);
+  RUN_TEST(CommandLineFlagBeforeConfigStillOverridesIt);
+  RUN_TEST(MissingConfigFileIsRejected);
+  RUN_TEST(ConfigFlagMissingItsValueIsRejected);
+  RUN_TEST(ConfigFileCanSetThePositionalCascadePath);
+  RUN_TEST(UnknownFlagInsideConfigFileIsRejected);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }

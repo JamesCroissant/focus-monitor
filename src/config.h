@@ -2,7 +2,9 @@
 #define FOCUS_MONITOR_CONFIG_H_
 
 #include <cmath>
+#include <fstream>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -109,6 +111,41 @@ struct ParseArgsResult {
 // which is the actual property this has to hold.
 constexpr double kMaxTimingSeconds = 1e9;
 
+// Reads --config PATH's file and flattens it into the same whitespace-
+// separated token list ParseArgs's own main loop already expects from
+// argv -- see ParseArgs's own comment on how these tokens get merged
+// with the real command line, so --camera/--grace-period/etc. behave
+// identically whether they came from a file or argv, with no new
+// parsing logic of their own. '#' starts a comment that runs to the end
+// of its line (even following real content on the same line, so a
+// setting can be annotated inline); a line that's empty or all comment
+// after that contributes no tokens. Returns std::nullopt (with *error
+// set) if the file can't be opened -- a missing or misspelled --config
+// path should be a clear, immediate error, not an empty, silently-
+// ignored config, the same reason a bad cascade path or session-log
+// directory elsewhere in this program is never silently swallowed
+// either.
+inline std::optional<std::vector<std::string>> ReadConfigFileArgs(const std::string& path,
+                                                                    std::string* error) {
+  std::ifstream in(path);
+  if (!in) {
+    *error = "could not open config file: " + path;
+    return std::nullopt;
+  }
+  std::vector<std::string> tokens;
+  std::string line;
+  while (std::getline(in, line)) {
+    const auto comment_start = line.find('#');
+    const std::string content = comment_start == std::string::npos ? line : line.substr(0, comment_start);
+    std::istringstream line_stream(content);
+    std::string token;
+    while (line_stream >> token) {
+      tokens.push_back(token);
+    }
+  }
+  return tokens;
+}
+
 // Parses argv[1..] (pass argv+1, argc-1 worth of arguments, not argv[0]).
 //
 // Accepts at most one bare positional argument (the cascade path, matching
@@ -117,25 +154,41 @@ constexpr double kMaxTimingSeconds = 1e9;
 // `--alert-interval SECONDS`, `--session-log PATH`, `--no-session-log`,
 // `--min-face-size PX`, `--max-face-size PX`, `--width PX`, `--height PX`,
 // `--scale-factor FACTOR`, `--min-neighbors N`,
-// `--max-consecutive-empty-frames N`, and `--stats`. On any error
-// (unknown flag, missing value, a value that doesn't parse as a number, a
-// timing value that isn't finite, negative, or too large (see
+// `--max-consecutive-empty-frames N`, `--stats`, and `--config PATH`. On
+// any error (unknown flag, missing value, a value that doesn't parse as a
+// number, a timing value that isn't finite, negative, or too large (see
 // kMaxTimingSeconds), a non-positive value for --min-face-size/
 // --max-face-size/--width/--height/--min-neighbors/
 // --max-consecutive-empty-frames (all six share parse_positive_int's same
 // positive-integer check below), a scale factor that isn't finite or
 // isn't greater than 1.0, a --max-face-size smaller than --min-face-size,
-// more than one positional argument), returns `ok == false` with a
-// human-readable `error` and an unspecified `config`.
+// a --config path that can't be opened, more than one positional
+// argument), returns `ok == false` with a human-readable `error` and an
+// unspecified `config`.
+//
+// --config PATH reads that file via ReadConfigFileArgs above and merges
+// its tokens in before the rest of `args`, so every flag it sets behaves
+// exactly as if it had been typed on the command line at that position --
+// and, since a repeated flag already just overwrites its earlier value as
+// this function scans left to right (see the main loop below), any of the
+// same flags that actually appear later in `args` (i.e. on the real
+// command line, not inside the file) silently take priority over the
+// file's own setting, with no separate override mechanism needed. Nothing
+// stops --config from appearing anywhere in `args`, same as every other
+// flag; a second --config, or one inside the file itself, isn't given any
+// special recursive handling -- the latter simply reaches the main loop
+// as an ordinary unrecognized flag and is rejected the same way any other
+// unknown flag is.
 //
 // --help/-h anywhere in `args` short-circuits all of the above: returns
 // immediately with `help_requested == true` and `ok == true`, without
-// validating (or even looking at) anything else -- the same way every
-// other command-line tool lets --help win regardless of what else was
-// typed alongside it, rather than first complaining about an unrelated
-// bad flag or a missing value. --version/-v gets the same treatment
-// (`version_requested == true`, `ok == true`, nothing else inspected),
-// checked just after --help so --help still wins if both are passed.
+// validating (or even looking at) anything else, including --config --
+// the same way every other command-line tool lets --help win regardless
+// of what else was typed alongside it, rather than first complaining
+// about an unrelated bad flag, a missing value, or an unreadable config
+// file. --version/-v gets the same treatment (`version_requested ==
+// true`, `ok == true`, nothing else inspected), checked just after
+// --help so --help still wins if both are passed.
 inline ParseArgsResult ParseArgs(const std::vector<std::string>& args) {
   ParseArgsResult result;
 
@@ -159,15 +212,53 @@ inline ParseArgsResult ParseArgs(const std::vector<std::string>& args) {
     }
   }
 
+  // --config PATH is pulled out of `args` here, before the main loop
+  // below ever sees it, so that loop needs no special case for it at
+  // all: `effective_args` is just `args` with every "--config PATH" pair
+  // removed and the config file's own tokens (if any) spliced in at the
+  // front, in file order, ahead of everything that's left of the real
+  // command line -- see ParseArgs's own comment above on why that
+  // ordering is exactly what gives a same-named CLI flag priority over
+  // the file for free.
+  std::vector<std::string> effective_args;
+  {
+    std::string config_path;
+    bool have_config_flag = false;
+    for (size_t i = 0; i < args.size(); ++i) {
+      if (args[i] == "--config") {
+        if (i + 1 >= args.size()) {
+          result.ok = false;
+          result.error = "--config requires a value";
+          return result;
+        }
+        config_path = args[i + 1];
+        have_config_flag = true;
+        ++i;  // Also skip the value that belongs to this --config.
+        continue;
+      }
+      effective_args.push_back(args[i]);
+    }
+    if (have_config_flag) {
+      std::string file_error;
+      const auto file_args = ReadConfigFileArgs(config_path, &file_error);
+      if (!file_args) {
+        result.ok = false;
+        result.error = file_error;
+        return result;
+      }
+      effective_args.insert(effective_args.begin(), file_args->begin(), file_args->end());
+    }
+  }
+
   bool have_positional = false;
 
   auto next_value = [&](size_t& i, const std::string& flag) -> std::optional<std::string> {
-    if (i + 1 >= args.size()) {
+    if (i + 1 >= effective_args.size()) {
       result.ok = false;
       result.error = flag + " requires a value";
       return std::nullopt;
     }
-    return args[++i];
+    return effective_args[++i];
   };
 
   // Shared by --min-face-size/--width/--height: all three feed a
@@ -192,8 +283,8 @@ inline ParseArgsResult ParseArgs(const std::vector<std::string>& args) {
     }
   };
 
-  for (size_t i = 0; i < args.size(); ++i) {
-    const std::string& arg = args[i];
+  for (size_t i = 0; i < effective_args.size(); ++i) {
+    const std::string& arg = effective_args[i];
 
     if (arg == "--camera" || arg == "--grace-period" || arg == "--alert-delay" ||
         arg == "--alert-interval") {

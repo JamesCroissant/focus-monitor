@@ -112,6 +112,48 @@ Average focus rate: 80.0%"
           fi
           echo "--stats with a real log file printed the expected summary"
 
+      # --config PATH (src/config.h's ReadConfigFileArgs) is unit-tested
+      # exhaustively in tests/test_config.cpp, but -- like --stats above --
+      # that only ever exercises ParseArgs() directly, not main.cpp's own
+      # wiring of it: specifically, that a setting coming from the file
+      # actually reaches a real run of the compiled binary, not just the
+      # in-process ParseArgsResult the unit tests inspect. --session-log
+      # inside the config file, read back through --stats, is a
+      # convenient way to observe that end to end without a camera or a
+      # display: if the file's own --session-log never took effect,
+      # --stats would instead fail against the default
+      # focus_sessions.csv (which doesn't exist in this fresh CI
+      # checkout), not print the summary below.
+      - name: Smoke-test the real binary's --config path
+        working-directory: build
+        run: |
+          log_path="$(mktemp /tmp/focus_monitor_ci_config_log.XXXXXX.csv)"
+          cat > "$log_path" <<'CSV'
+ended_at,duration_seconds,focus_percent
+2026-01-01T00:00:00Z,200.0,70.0
+CSV
+          config_path="$(mktemp /tmp/focus_monitor_ci_config.XXXXXX.conf)"
+          cat > "$config_path" <<CONF
+# a comment line, and a blank line right below, should both be ignored
+
+--session-log $log_path  # inline comment after a real setting
+--stats
+CONF
+          expected="Sessions recorded: 1
+Total tracked time: 200s
+Average focus rate: 70.0%"
+          output="$(./focus_monitor --config "$config_path")"
+          status=$?
+          rm -f "$log_path" "$config_path"
+          if [ "$status" -ne 0 ] || [ "$output" != "$expected" ]; then
+            echo "Expected exit code 0 with the summary below (via --config's own --session-log/--stats), got status $status and:" >&2
+            echo "$output" >&2
+            echo "--- expected ---" >&2
+            echo "$expected" >&2
+            exit 1
+          fi
+          echo "--config with a real file set --session-log/--stats as expected"
+
       # main.cpp has five distinct exit-1 paths: argument-parse failure,
       # --stats against a missing log (covered above), no display
       # available (covered above), cascade load failure (covered below),
