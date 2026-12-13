@@ -1,5 +1,6 @@
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 
 #include "../src/config.h"
@@ -27,6 +28,30 @@ class TempConfigFile {
   // without a dangling temporary -- std::filesystem::path::string()
   // itself returns by value.
   std::string path_string_ = path_.string();
+};
+
+// RAII helper for the default-config-file tests below: a throwaway
+// directory to pass as ParseArgs's `home_dir`, with or without a
+// kDefaultConfigFileName ("~/.focus_monitor.conf") file inside it --
+// exactly the directory-plus-well-known-filename shape that lookup
+// actually needs, which TempConfigFile above (a single arbitrary path)
+// can't stand in for.
+class TempHomeDir {
+ public:
+  explicit TempHomeDir(const std::optional<std::string>& default_config_contents = std::nullopt)
+      : dir_(std::filesystem::temp_directory_path() / "focus_monitor_test_home") {
+    std::filesystem::remove_all(dir_);
+    std::filesystem::create_directory(dir_);
+    if (default_config_contents) {
+      std::ofstream(dir_ / kDefaultConfigFileName) << *default_config_contents;
+    }
+  }
+  ~TempHomeDir() { std::filesystem::remove_all(dir_); }
+  const char* path() const { return path_string_.c_str(); }
+
+ private:
+  std::filesystem::path dir_;
+  std::string path_string_ = dir_.string();
 };
 
 void DefaultsWhenNoArgsGiven() {
@@ -501,6 +526,70 @@ void UnknownFlagInsideConfigFileIsRejected() {
   CHECK(!result.ok);
 }
 
+// No --config flag anywhere in args, but a real
+// home_dir/.focus_monitor.conf exists: ParseArgs loads it automatically,
+// the same "persistent preference, no flag needed" behavior a
+// "~/.<toolname>rc" file gives many other CLI tools.
+void DefaultConfigFileIsLoadedWhenNoExplicitConfigFlagIsGiven() {
+  const TempHomeDir home("--camera 5\n");
+  const auto result = ParseArgs({}, home.path());
+  CHECK(result.ok);
+  CHECK(result.config.camera_index == 5);
+}
+
+// The common case: no --config flag, and no default file sitting in
+// home_dir either. This has to behave exactly like passing no home_dir
+// at all (every other test in this file) -- a missing default config is
+// the ordinary, unremarkable state of things, not an error.
+void AbsentDefaultConfigFileIsNotAnError() {
+  const TempHomeDir home;  // no default_config_contents -- nothing written
+  const auto result = ParseArgs({}, home.path());
+  CHECK(result.ok);
+  CHECK(result.config.camera_index == 0);  // untouched default
+}
+
+// An explicit --config PATH always wins outright over the default file
+// -- the default lookup only ever runs when args has no --config at
+// all (see ParseArgs's own comment), so the default file's setting
+// should never even be consulted here.
+void ExplicitConfigFlagTakesPriorityOverTheDefaultConfigFile() {
+  const TempHomeDir home("--camera 5\n");
+  const TempConfigFile explicit_config("--camera 7\n");
+  const auto result = ParseArgs({"--config", explicit_config.path()}, home.path());
+  CHECK(result.ok);
+  CHECK(result.config.camera_index == 7);
+}
+
+// A flag typed on the real command line still overrides the same flag
+// set via the *default* config file, exactly the same override rule an
+// explicit --config's own settings already follow.
+void CommandLineFlagOverridesTheDefaultConfigFile() {
+  const TempHomeDir home("--camera 5\n");
+  const auto result = ParseArgs({"--camera", "9"}, home.path());
+  CHECK(result.ok);
+  CHECK(result.config.camera_index == 9);
+}
+
+// home_dir == nullptr (the default parameter value, and what every
+// other test in this file implicitly passes) skips the default-config
+// lookup entirely -- confirmed explicitly here rather than only ever
+// relying on it being every other test's unstated default.
+void NullHomeDirSkipsTheDefaultConfigLookup() {
+  const auto result = ParseArgs({});
+  CHECK(result.ok);
+  CHECK(result.config.camera_index == 0);
+}
+
+// An empty home_dir string is treated the same as a null one -- getenv()
+// returning "" for an explicitly-but-emptily-set HOME is a real
+// possibility this shouldn't crash or misbehave on, not just a
+// theoretical input.
+void EmptyHomeDirSkipsTheDefaultConfigLookup() {
+  const auto result = ParseArgs({}, "");
+  CHECK(result.ok);
+  CHECK(result.config.camera_index == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -561,5 +650,11 @@ int main() {
   RUN_TEST(ConfigFlagMissingItsValueIsRejected);
   RUN_TEST(ConfigFileCanSetThePositionalCascadePath);
   RUN_TEST(UnknownFlagInsideConfigFileIsRejected);
+  RUN_TEST(DefaultConfigFileIsLoadedWhenNoExplicitConfigFlagIsGiven);
+  RUN_TEST(AbsentDefaultConfigFileIsNotAnError);
+  RUN_TEST(ExplicitConfigFlagTakesPriorityOverTheDefaultConfigFile);
+  RUN_TEST(CommandLineFlagOverridesTheDefaultConfigFile);
+  RUN_TEST(NullHomeDirSkipsTheDefaultConfigLookup);
+  RUN_TEST(EmptyHomeDirSkipsTheDefaultConfigLookup);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }

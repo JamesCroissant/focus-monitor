@@ -2,6 +2,7 @@
 #define FOCUS_MONITOR_CONFIG_H_
 
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <optional>
 #include <sstream>
@@ -146,7 +147,19 @@ inline std::optional<std::vector<std::string>> ReadConfigFileArgs(const std::str
   return tokens;
 }
 
+// The file name ParseArgs below looks for in home_dir when no explicit
+// --config flag is given at all -- the same "~/.<toolname>rc"-style
+// convention many CLI tools use so a persistent preference never has to
+// be typed out on every run. Its own comment at ParseArgs's main body
+// explains why its absence isn't an error the way a missing explicit
+// --config path is.
+constexpr const char* kDefaultConfigFileName = ".focus_monitor.conf";
+
 // Parses argv[1..] (pass argv+1, argc-1 worth of arguments, not argv[0]).
+// `home_dir` (typically std::getenv("HOME"), see main.cpp's own call
+// site) is used only to look for the default config file described
+// below; pass nullptr (the default) to skip that lookup entirely, which
+// every test that doesn't care about it already does implicitly.
 //
 // Accepts at most one bare positional argument (the cascade path, matching
 // the original "./focus_monitor [cascade_path]" usage) alongside
@@ -180,6 +193,18 @@ inline std::optional<std::vector<std::string>> ReadConfigFileArgs(const std::str
 // as an ordinary unrecognized flag and is rejected the same way any other
 // unknown flag is.
 //
+// When `args` has no --config at all, ParseArgs looks for
+// home_dir/kDefaultConfigFileName instead and, if that file actually
+// exists, loads it exactly the same way an explicit --config PATH would
+// -- this is what lets a persistent preference skip --config entirely on
+// every later run. Unlike an explicit --config, this default file's mere
+// absence is expected, ordinary, and not an error (there's often no
+// config set up at all); only a default file that exists but can't
+// actually be read goes through the same real-error treatment an
+// explicit --config already gets, via the exact same ReadConfigFileArgs
+// call below. Passing `home_dir == nullptr` (or an empty string) skips
+// this lookup entirely, as if no HOME were set.
+//
 // --help/-h anywhere in `args` short-circuits all of the above: returns
 // immediately with `help_requested == true` and `ok == true`, without
 // validating (or even looking at) anything else, including --config --
@@ -189,7 +214,7 @@ inline std::optional<std::vector<std::string>> ReadConfigFileArgs(const std::str
 // file. --version/-v gets the same treatment (`version_requested ==
 // true`, `ok == true`, nothing else inspected), checked just after
 // --help so --help still wins if both are passed.
-inline ParseArgsResult ParseArgs(const std::vector<std::string>& args) {
+inline ParseArgsResult ParseArgs(const std::vector<std::string>& args, const char* home_dir = nullptr) {
   ParseArgsResult result;
 
   for (const std::string& arg : args) {
@@ -237,6 +262,21 @@ inline ParseArgsResult ParseArgs(const std::vector<std::string>& args) {
         continue;
       }
       effective_args.push_back(args[i]);
+    }
+    // No explicit --config at all: fall back to the default path, but
+    // only when it actually exists -- see ParseArgs's own comment above
+    // on why its absence is the ordinary case, not an error, unlike an
+    // explicit --config PATH the user actually typed. A default file
+    // that *does* exist but can't be opened still falls into the same
+    // ReadConfigFileArgs() call (and the same error handling) as the
+    // explicit case just below, since that failure is just as real
+    // either way.
+    if (!have_config_flag && home_dir != nullptr && home_dir[0] != '\0') {
+      const std::string default_path = std::string(home_dir) + "/" + kDefaultConfigFileName;
+      if (std::filesystem::exists(default_path)) {
+        config_path = default_path;
+        have_config_flag = true;
+      }
     }
     if (have_config_flag) {
       std::string file_error;

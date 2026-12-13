@@ -154,6 +154,45 @@ Average focus rate: 70.0%"
           fi
           echo "--config with a real file set --session-log/--stats as expected"
 
+      # ParseArgs's own default-config-path lookup (home_dir/.focus_monitor.conf,
+      # loaded automatically when no --config flag is given at all) is
+      # unit-tested directly in tests/test_config.cpp, but main.cpp's own
+      # wiring of it -- passing std::getenv("HOME") through at all -- isn't
+      # exercised by those tests, the same gap --config's own smoke test
+      # above closes for ParseArgs's explicit-flag path. HOME is overridden
+      # only on the one command that actually runs focus_monitor below
+      # (`HOME="$fake_home" ./focus_monitor`), not exported for the whole
+      # step or job, so this can't affect anything else running in this
+      # workflow (including a real HOME this runner might otherwise have).
+      - name: Smoke-test the real binary's default config-file lookup
+        working-directory: build
+        run: |
+          fake_home="$(mktemp -d /tmp/focus_monitor_ci_fake_home.XXXXXX)"
+          log_path="$(mktemp /tmp/focus_monitor_ci_default_config_log.XXXXXX.csv)"
+          cat > "$log_path" <<CSV
+ended_at,duration_seconds,focus_percent
+2026-01-01T00:00:00Z,50.0,40.0
+CSV
+          cat > "$fake_home/.focus_monitor.conf" <<CONF
+--session-log $log_path
+--stats
+CONF
+          expected="Sessions recorded: 1
+Total tracked time: 50s
+Average focus rate: 40.0%"
+          output="$(HOME="$fake_home" ./focus_monitor)"
+          status=$?
+          rm -f "$log_path"
+          rm -rf "$fake_home"
+          if [ "$status" -ne 0 ] || [ "$output" != "$expected" ]; then
+            echo "Expected exit code 0 with the summary below (via \$HOME/.focus_monitor.conf, no --config flag at all), got status $status and:" >&2
+            echo "$output" >&2
+            echo "--- expected ---" >&2
+            echo "$expected" >&2
+            exit 1
+          fi
+          echo "the real binary auto-loaded \$HOME/.focus_monitor.conf with no --config flag, as expected"
+
       # main.cpp has five distinct exit-1 paths: argument-parse failure,
       # --stats against a missing log (covered above), no display
       # available (covered above), cascade load failure (covered below),

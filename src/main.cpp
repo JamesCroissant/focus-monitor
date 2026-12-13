@@ -74,7 +74,10 @@ void PrintUsage(const char* program_name, std::ostream& out) {
 
 int main(int argc, char** argv) {
   const std::vector<std::string> raw_args(argv + 1, argv + argc);
-  const ParseArgsResult parsed = ParseArgs(raw_args);
+  // HOME, not a hardcoded path -- see ParseArgs's own comment on
+  // kDefaultConfigFileName for why an unset HOME (home_dir == nullptr)
+  // simply skips the default-config lookup rather than being an error.
+  const ParseArgsResult parsed = ParseArgs(raw_args, std::getenv("HOME"));
   if (parsed.help_requested) {
     // Requesting help is not an error -- stdout and exit 0, not stderr
     // and exit 1, matching how every other command-line tool treats
