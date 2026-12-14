@@ -305,6 +305,30 @@ void LineWithImplausibleFocusPercentIsSkippedRatherThanSkewingTheAverage() {
   std::filesystem::remove(path);
 }
 
+// A CRLF ("\r\n") log -- the convention a hand-edited or Windows-side-
+// touched file (Excel, a shared drive, ...) can easily end up with --
+// has to parse identically to a plain LF one. std::ofstream on Linux
+// never translates '\n' to "\r\n" on its own, so writing a literal
+// "\r\n" here is exactly what an actually CRLF-terminated file on disk
+// looks like, including the header line.
+void CrlfLineEndingsParseTheSameAsPlainLf() {
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "focus_monitor_test_stats_crlf.csv";
+  std::ofstream out(path, std::ios::binary);
+  out << "ended_at,duration_seconds,focus_percent\r\n"
+      << "2024-01-02T03:04:05Z,100.0,80.0\r\n"
+      << "2024-01-02T03:04:05Z,200.0,60.0\r\n";
+  out.close();
+
+  const auto stats = ReadSessionLogStats(path.string());
+  CHECK(stats.has_value());
+  CHECK(stats->session_count == 2);
+  CHECK_NEAR(stats->total_duration_seconds, 300.0, 1e-9);
+  CHECK_NEAR(stats->average_focus_percent, 66.666666666666671, 1e-6);
+
+  std::filesystem::remove(path);
+}
+
 }  // namespace
 
 int main() {
@@ -324,5 +348,6 @@ int main() {
   RUN_TEST(LineWithNonFiniteDurationIsSkippedRatherThanPoisoningTheTotal);
   RUN_TEST(LineWithImplausibleDurationIsSkippedRatherThanOverflowing);
   RUN_TEST(LineWithImplausibleFocusPercentIsSkippedRatherThanSkewingTheAverage);
+  RUN_TEST(CrlfLineEndingsParseTheSameAsPlainLf);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }

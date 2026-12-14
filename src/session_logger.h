@@ -95,6 +95,23 @@ inline std::optional<SessionLogStats> ReadSessionLogStats(const std::string& pat
   std::string line;
   bool first_line = true;
   while (std::getline(in, line)) {
+    // std::getline splits strictly on '\n' -- a line from a CRLF
+    // ("\r\n") file, the convention a hand-edited or Windows-side-
+    // touched log (Excel, a shared drive, ...) can easily end up with,
+    // keeps its trailing '\r' attached to whatever it reads as its
+    // last field. That's not just cosmetic: a data line's last field
+    // is focus_percent, and "50.0\r" fails the std::stod `consumed ==
+    // size()` check right below the exact same way "50.0garbage"
+    // already does on purpose -- except here every single line in an
+    // otherwise perfectly valid log ends up silently skipped as
+    // malformed, confirmed directly: a two-line CRLF log (header +
+    // one valid 100.0/50.0 session) reported "Sessions recorded: 0"
+    // through the real --stats path. Stripping a trailing '\r' here,
+    // once, handles both line-ending conventions identically; a file
+    // that's actually LF-only never has one to strip.
+    if (!line.empty() && line.back() == '\r') {
+      line.pop_back();
+    }
     const bool is_header = first_line && line == "ended_at,duration_seconds,focus_percent";
     first_line = false;
     if (is_header || line.empty()) {
