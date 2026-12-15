@@ -209,6 +209,18 @@ void StatsFlagIsAccepted() {
   CHECK(result.config.show_stats);
 }
 
+void DryRunFlagDefaultsToFalse() {
+  const auto result = ParseArgs({});
+  CHECK(result.ok);
+  CHECK(!result.config.dry_run);
+}
+
+void DryRunFlagIsAccepted() {
+  const auto result = ParseArgs({"--dry-run"});
+  CHECK(result.ok);
+  CHECK(result.config.dry_run);
+}
+
 // --stats reads back the session log; nothing to read if there isn't
 // one, so combining it with --no-session-log is a contradiction, not a
 // silent no-op.
@@ -613,6 +625,8 @@ int main() {
   RUN_TEST(NoSessionLogFlagClearsThePath);
   RUN_TEST(StatsFlagDefaultsToFalse);
   RUN_TEST(StatsFlagIsAccepted);
+  RUN_TEST(DryRunFlagDefaultsToFalse);
+  RUN_TEST(DryRunFlagIsAccepted);
   RUN_TEST(StatsFlagCombinedWithNoSessionLogIsRejected);
   RUN_TEST(NoSessionLogCombinedWithStatsFlagIsRejected);
   RUN_TEST(StatsFlagCombinedWithAnEmptySessionLogPathIsRejected);

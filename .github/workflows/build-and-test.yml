@@ -27,8 +27,9 @@ jobs:
 
       # ctest above only ever runs the pure-logic unit test executables --
       # main.cpp's own control flow (the actual order --help/--version/
-      # --stats/the display check/the cascade load/the camera open run
-      # in) has no coverage of its own anywhere, since it's never been
+      # --stats/the cascade load/the display check (skipped entirely for
+      # --dry-run)/the camera open run in) has no coverage of its own
+      # anywhere, since it's never been
       # exercised by calling the real binary. This CI runner is itself
       # headless (no DISPLAY/WAYLAND_DISPLAY) *and* has no camera, so a
       # bare no-args run would exit 1 either way (the display check or,
@@ -232,12 +233,12 @@ Average focus rate: 40.0%"
       # (loading a cascade file has no dependency on a display, unlike
       # opening a camera, so there's no reason it should wait behind that
       # check), which is what makes this reachable here. Camera open
-      # failure remains the one exit-1 path with no dedicated smoke test:
-      # this runner has no camera at all, so main.cpp reaching that check
-      # would already mean the display check above it failed to run
-      # first on every other run here -- there's no way to isolate it
-      # from the no-display case without an actual camera, unlike this
-      # cascade check.
+      # failure, on a plain run, still has no dedicated smoke test of
+      # its own: this runner has no camera at all, so main.cpp reaching
+      # that check would already mean the display check above it failed
+      # to run first on every other run here -- there's no way to
+      # isolate it from the no-display case without an actual camera,
+      # unlike this cascade check.
       - name: Smoke-test the real binary's cascade-load-failure path
         working-directory: build
         run: |
@@ -251,3 +252,26 @@ Average focus rate: 40.0%"
             exit 1
           fi
           echo "a bad cascade path exited 1 with the expected message, even with no display available"
+
+      # --dry-run changes exactly one thing about that otherwise-
+      # unreachable camera-open case above: it skips the display check
+      # entirely (see main.cpp's own comment on why), so this runner --
+      # no DISPLAY, no camera either -- reaches the real camera-open
+      # check directly instead of failing at the display check first.
+      # That's the one case this smoke test can actually isolate without
+      # a camera: --dry-run failing with the camera-open message, not
+      # the no-display one, is direct proof the display check was really
+      # skipped and not just coincidentally never reached.
+      - name: Smoke-test the real binary's --dry-run path
+        working-directory: build
+        run: |
+          set +e
+          output="$(./focus_monitor --dry-run 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ] || grep -q "no display available" <<< "$output" || ! grep -q "Failed to open camera" <<< "$output"; then
+            echo "Expected exit code 1 with a 'Failed to open camera' message (and no 'no display available' one), got status $status and:" >&2
+            echo "$output" >&2
+            exit 1
+          fi
+          echo "--dry-run skipped the display check and failed at camera-open instead, as expected"

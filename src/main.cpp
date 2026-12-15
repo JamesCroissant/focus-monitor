@@ -65,7 +65,7 @@ void PrintUsage(const char* program_name, std::ostream& out) {
          " [--session-log PATH] [--no-session-log]"
          " [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX]"
          " [--scale-factor FACTOR] [--min-neighbors N]"
-         " [--max-consecutive-empty-frames N] [--stats] [--config PATH]"
+         " [--max-consecutive-empty-frames N] [--stats] [--dry-run] [--config PATH]"
          " [--version] [--help]"
       << std::endl;
 }
@@ -147,7 +147,13 @@ int main(int argc, char** argv) {
   // from a systemd unit with no desktop session, or over plain SSH
   // without `-X` -- the same headless deployment this project's own
   // exit-code design already exists to support.
-  if (!DisplayAvailable(std::getenv("DISPLAY"), std::getenv("WAYLAND_DISPLAY"))) {
+  //
+  // Skipped entirely for --dry-run: a dry run's whole point is
+  // confirming the cascade and camera are both fine from a plain SSH
+  // session with no X forwarding at all, and it never calls
+  // cv::namedWindow() (see the dry-run check further below) -- there's
+  // nothing for this check to protect in that case.
+  if (!config.dry_run && !DisplayAvailable(std::getenv("DISPLAY"), std::getenv("WAYLAND_DISPLAY"))) {
     std::cerr << "Error: no display available (DISPLAY and WAYLAND_DISPLAY are both unset). "
                  "focus-monitor needs a GUI session to show its preview window."
               << std::endl;
@@ -181,6 +187,18 @@ int main(int argc, char** argv) {
             << FormatCameraResolutionLine(ClampCameraDimensionPx(camera.get(cv::CAP_PROP_FRAME_WIDTH)),
                                            ClampCameraDimensionPx(camera.get(cv::CAP_PROP_FRAME_HEIGHT)))
             << std::endl;
+
+  // The cascade already loaded and the camera already opened above --
+  // everything a dry run exists to confirm. Releasing here matches the
+  // real run's own camera.release() further below; nothing else this
+  // function owns yet (no window, no signal handler) needs undoing,
+  // since none of it has been touched.
+  if (config.dry_run) {
+    std::cout << "[focus-monitor] Dry run OK -- cascade loaded and camera "
+              << config.camera_index << " opened successfully." << std::endl;
+    camera.release();
+    return 0;
+  }
 
   InstallShutdownSignalHandlers();
 

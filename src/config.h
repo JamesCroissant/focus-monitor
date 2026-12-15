@@ -82,6 +82,15 @@ struct Config {
   // built-in one, and there was no way to adjust it without
   // recompiling.
   int max_consecutive_empty_frames = 30;
+  // --dry-run: confirm the cascade file loads and the camera opens,
+  // then exit, instead of ever opening a preview window or running the
+  // detection loop (see main.cpp's own use of this). Lets a setup be
+  // health-checked (a systemd ExecStartPre, or just a user confirming
+  // their camera index/cascade path are right) from a plain SSH
+  // session with no X forwarding at all -- the real run's own display
+  // check exists only because cv::namedWindow() needs one, and a dry
+  // run never calls that.
+  bool dry_run = false;
 };
 
 struct ParseArgsResult {
@@ -167,7 +176,8 @@ constexpr const char* kDefaultConfigFileName = ".focus_monitor.conf";
 // `--alert-interval SECONDS`, `--session-log PATH`, `--no-session-log`,
 // `--min-face-size PX`, `--max-face-size PX`, `--width PX`, `--height PX`,
 // `--scale-factor FACTOR`, `--min-neighbors N`,
-// `--max-consecutive-empty-frames N`, `--stats`, and `--config PATH`. On
+// `--max-consecutive-empty-frames N`, `--stats`, `--dry-run`, and
+// `--config PATH`. On
 // any error (unknown flag, missing value, a value that doesn't parse as a
 // number, a timing value that isn't finite, negative, or too large (see
 // kMaxTimingSeconds), a non-positive value for --min-face-size/
@@ -400,6 +410,8 @@ inline ParseArgsResult ParseArgs(const std::vector<std::string>& args, const cha
       result.config.session_log_path.clear();
     } else if (arg == "--stats") {
       result.config.show_stats = true;
+    } else if (arg == "--dry-run") {
+      result.config.dry_run = true;
     } else if (arg == "--min-face-size") {
       const auto value = next_value(i, arg);
       if (!value) {

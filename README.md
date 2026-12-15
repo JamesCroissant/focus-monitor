@@ -160,10 +160,13 @@ cmake --build .
 ### 終了コード
 
 - `0`: 正常終了。`q`/ESC、`Ctrl-C`/`kill` による終了はもちろん、`--help`/`-h`
-  や `--version`/`-v`、`--stats` のようにカメラを開かずに完了する実行も含む。
+  や `--version`/`-v`、`--stats` のようにカメラを開かずに完了する実行、
+  および `--dry-run` でカスケードの読み込みとカメラのオープンの両方に
+  成功した場合も含む(`--dry-run` はカメラ自体は実際に開くが、プレビュー
+  ウィンドウは一切開かない点が `--help`/`--version`/`--stats` とは異なる)。
 - `1`: 起動時のエラー(引数のパース失敗、`--stats` 実行時にログファイルが
-  存在しない、ディスプレイが利用できない、カスケードファイルの読み込み失敗、
-  カメラのオープン失敗)。
+  存在しない、ディスプレイが利用できない(`--dry-run` 時を除く)、
+  カスケードファイルの読み込み失敗、カメラのオープン失敗)。
 - `2`: セッション中にカメラが切断された(連続空フレームのしきい値を超えた)
   ことによる終了。`0`/`1` とコードを分けているのは、systemd の
   `Restart=on-failure`＋`SuccessExitStatus` や監視スクリプトなどから、
@@ -202,7 +205,7 @@ systemctl --user enable --now focus-monitor.service
     [--session-log PATH] [--no-session-log] \
     [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX] \
     [--scale-factor FACTOR] [--min-neighbors N] \
-    [--max-consecutive-empty-frames N] [--stats] [--config PATH] [--version] [--help]
+    [--max-consecutive-empty-frames N] [--stats] [--dry-run] [--config PATH] [--version] [--help]
 ```
 
 - `--camera N`: 使用するカメラのデバイス番号(既定 0)。負の値はエラーになる。
@@ -260,6 +263,22 @@ systemctl --user enable --now focus-monitor.service
   Sessions recorded: 12
   Total tracked time: 8640s
   Average focus rate: 78.3%
+  ```
+- `--dry-run`: カスケードファイルが読み込めること、指定したカメラ番号が
+  オープンできることだけを確認して終了する。プレビューウィンドウは一切
+  開かず(`cv::namedWindow` を呼ばない)、顔検出ループも実行しない。
+  通常の実行に必要な `DISPLAY`/`WAYLAND_DISPLAY` のチェックも行わない
+  -- そもそもウィンドウを開かないため確認する意味が無く、X 転送なしの
+  単なる SSH セッションからでもカメラ・カスケードの健全性だけを
+  確認できる(systemd ユニットの `ExecStartPre` や、セットアップ直後の
+  簡単な動作確認に便利)。カスケードの読み込み失敗・カメラのオープン失敗は
+  通常実行時と同じエラー文言で終了コード `1` を返す。成功時は終了コード
+  `0`。
+
+  ```sh
+  $ ./build/focus_monitor --dry-run
+  [focus-monitor] Camera resolution: 1280x720
+  [focus-monitor] Dry run OK -- cascade loaded and camera 0 opened successfully.
   ```
 - `--config PATH`: 上記の各オプションと同じフラグを、コマンドラインではなく
   テキストファイルから読み込む(`src/config.h` の `ReadConfigFileArgs`)。
