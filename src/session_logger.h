@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <optional>
@@ -233,6 +234,26 @@ inline bool AppendSessionSummary(const std::string& path, const SessionSummary& 
   }
   out << FormatSessionSummaryLine(summary) << "\n";
   return static_cast<bool>(out);
+}
+
+// Whether path's own containing directory exists -- the one thing
+// AppendSessionSummary's best-effort std::ofstream open above can
+// never recover from (a nonexistent directory makes every single
+// write attempt fail the same way, every time, not just this one
+// occasionally-unwritable file). main.cpp's --dry-run path checks this
+// so a bad --session-log directory is caught immediately, the same way
+// a bad cascade path or camera index already is, instead of only ever
+// showing up silently -- a real session hitting this still just prints
+// AppendSessionSummary's own "Warning: failed to write session log"
+// and exits normally, by design (see its own comment), which is
+// exactly why a dry run needs its own, louder check instead of relying
+// on that one. A bare filename with no directory component at all
+// (std::filesystem::path::parent_path() returns empty) means "the
+// current directory," which always exists, so this returns true for
+// that case without ever touching the filesystem.
+inline bool SessionLogDirectoryExists(const std::string& path) {
+  const std::filesystem::path parent = std::filesystem::path(path).parent_path();
+  return parent.empty() || std::filesystem::exists(parent);
 }
 
 #endif  // FOCUS_MONITOR_SESSION_LOGGER_H_

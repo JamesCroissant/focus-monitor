@@ -329,6 +329,24 @@ void CrlfLineEndingsParseTheSameAsPlainLf() {
   std::filesystem::remove(path);
 }
 
+void SessionLogDirectoryExistsForAPathInAnExistingDirectory() {
+  const std::filesystem::path path = std::filesystem::temp_directory_path() / "focus_monitor.csv";
+  CHECK(SessionLogDirectoryExists(path.string()));
+}
+
+// A bare filename with no directory component at all (std::filesystem::
+// path::parent_path() returns empty for one) means "the current
+// directory," which always exists -- this has to return true without
+// ever touching the filesystem, the same default --session-log path
+// (just "focus_sessions.csv") this program itself ships with.
+void SessionLogDirectoryExistsForABareFilenameWithNoDirectoryComponent() {
+  CHECK(SessionLogDirectoryExists("focus_sessions.csv"));
+}
+
+void SessionLogDirectoryDoesNotExistForANonexistentDirectory() {
+  CHECK(!SessionLogDirectoryExists("/nonexistent_dir_for_focus_monitor_tests/log.csv"));
+}
+
 }  // namespace
 
 int main() {
@@ -349,5 +367,8 @@ int main() {
   RUN_TEST(LineWithImplausibleDurationIsSkippedRatherThanOverflowing);
   RUN_TEST(LineWithImplausibleFocusPercentIsSkippedRatherThanSkewingTheAverage);
   RUN_TEST(CrlfLineEndingsParseTheSameAsPlainLf);
+  RUN_TEST(SessionLogDirectoryExistsForAPathInAnExistingDirectory);
+  RUN_TEST(SessionLogDirectoryExistsForABareFilenameWithNoDirectoryComponent);
+  RUN_TEST(SessionLogDirectoryDoesNotExistForANonexistentDirectory);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }

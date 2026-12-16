@@ -265,20 +265,28 @@ systemctl --user enable --now focus-monitor.service
   Average focus rate: 78.3%
   ```
 - `--dry-run`: カスケードファイルが読み込めること、指定したカメラ番号が
-  オープンできることだけを確認して終了する。プレビューウィンドウは一切
-  開かず(`cv::namedWindow` を呼ばない)、顔検出ループも実行しない。
+  オープンできること、`--session-log`(無効化していない場合)の出力先
+  ディレクトリが実在することの3点だけを確認して終了する(`--session-log`
+  自体はこの時点ではまだ一度も書き込みを試みない)。プレビューウィンドウは
+  一切開かず(`cv::namedWindow` を呼ばない)、顔検出ループも実行しない。
   通常の実行に必要な `DISPLAY`/`WAYLAND_DISPLAY` のチェックも行わない
   -- そもそもウィンドウを開かないため確認する意味が無く、X 転送なしの
-  単なる SSH セッションからでもカメラ・カスケードの健全性だけを
-  確認できる(systemd ユニットの `ExecStartPre` や、セットアップ直後の
-  簡単な動作確認に便利)。カスケードの読み込み失敗・カメラのオープン失敗は
-  通常実行時と同じエラー文言で終了コード `1` を返す。成功時は終了コード
-  `0`。
+  単なる SSH セッションからでもカメラ・カスケード・セッションログ出力先の
+  健全性だけを確認できる(systemd ユニットの `ExecStartPre` や、セットアップ
+  直後の簡単な動作確認に便利)。存在しない `--session-log` ディレクトリは
+  通常実行時だと `AppendSessionSummary` が警告を出すだけでセッション自体は
+  正常終了してしまう(セッションの記録自体をクラッシュさせないための
+  意図的な設計)ため、タイプミスしたディレクトリに気づかないままセッションを
+  丸ごと終えてしまいかねない -- `--dry-run` はこの問題もその場で検出する。
+  カスケードの読み込み失敗・カメラのオープン失敗・セッションログ出力先
+  ディレクトリが存在しない場合は、いずれも終了コード `1` を返す
+  (カスケード・カメラの失敗は通常実行時と同じエラー文言)。成功時は
+  終了コード `0`。
 
   ```sh
   $ ./build/focus_monitor --dry-run
   [focus-monitor] Camera resolution: 1280x720
-  [focus-monitor] Dry run OK -- cascade loaded and camera 0 opened successfully.
+  [focus-monitor] Dry run OK -- cascade loaded, camera 0 opened successfully, and --session-log's directory exists.
   ```
 - `--config PATH`: 上記の各オプションと同じフラグを、コマンドラインではなく
   テキストファイルから読み込む(`src/config.h` の `ReadConfigFileArgs`)。
@@ -386,7 +394,10 @@ delay 経過後の全呼び出しで発火することの確認を含む)、`Con
 Windows側で触られたファイルが CRLF になり得るため -- 各行の末尾に残る`\r`が
 focus_percent フィールドの一部として扱われてしまい、`std::stod`の
 「文字列全体を消費したか」チェックに引っかかって行全体が壊れた行として
-スキップされてしまう、という実際に再現した不具合を修正したもの)を含む)、
+スキップされてしまう、という実際に再現した不具合を修正したもの)、および
+`--dry-run` が使う `SessionLogDirectoryExists`(ディレクトリ部分を含むパスでは
+実際にそのディレクトリが存在するかどうかを、含まない素のファイル名では
+常に真を返すことをそれぞれ確認)を含む)、
 `EscapeForShell`
 (`notify-send` コマンド文字列へ埋め込む前のシェルエスケープ)、`BuildNotifySendCommand`
 (組み立てたコマンド文字列がバックグラウンド実行(末尾の `&`)と出力のリダイレクトを

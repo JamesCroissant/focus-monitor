@@ -189,13 +189,30 @@ int main(int argc, char** argv) {
             << std::endl;
 
   // The cascade already loaded and the camera already opened above --
-  // everything a dry run exists to confirm. Releasing here matches the
-  // real run's own camera.release() further below; nothing else this
-  // function owns yet (no window, no signal handler) needs undoing,
-  // since none of it has been touched.
+  // the two things most likely to actually be wrong with a setup. The
+  // --session-log directory is the other real setup problem a dry run
+  // can catch early: a real session hitting it only ever prints
+  // AppendSessionSummary's own quiet warning and exits normally (by
+  // design, so a live session's tracking never crashes over a logging
+  // problem), which means a typo'd --session-log directory can go
+  // unnoticed for an entire session. Checked here instead, with a
+  // dry run's own louder failure, since there's no live session to
+  // protect in this mode.
   if (config.dry_run) {
-    std::cout << "[focus-monitor] Dry run OK -- cascade loaded and camera "
-              << config.camera_index << " opened successfully." << std::endl;
+    if (!config.session_log_path.empty() && !SessionLogDirectoryExists(config.session_log_path)) {
+      std::cerr << "Dry run: --session-log directory does not exist: " << config.session_log_path
+                << std::endl;
+      camera.release();
+      return 1;
+    }
+    // Releasing here matches the real run's own camera.release()
+    // further below; nothing else this function owns yet (no window,
+    // no signal handler) needs undoing, since none of it has been
+    // touched.
+    std::cout << "[focus-monitor] Dry run OK -- cascade loaded, camera " << config.camera_index
+              << " opened successfully"
+              << (config.session_log_path.empty() ? "." : ", and --session-log's directory exists.")
+              << std::endl;
     camera.release();
     return 0;
   }
