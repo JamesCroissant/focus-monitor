@@ -20,14 +20,20 @@ ExecStart=%h/focus-monitor/build/focus_monitor
 # README's own "終了コード" section explains the three exit codes this is
 # built around: 0 (q/ESC, Ctrl-C/kill, --help, --version, --stats -- the
 # user's own intentional exit, or a request that never even opens the
-# camera) and 1
+# camera -- plus --dry-run succeeding, which does open the camera but
+# never the preview window this unit actually needs a display for) and 1
 # (a startup error: bad arguments, no display available, the cascade
-# file failing to load, the camera failing to open) are both something
+# file failing to load, the camera failing to open, or --dry-run
+# catching any of those same problems itself) are both something
 # retrying won't fix on its own, so both count as "success" here via
 # SuccessExitStatus -- leaving exit code 2 (the camera disconnecting
 # mid-session) as the one case Restart=on-failure actually retries,
 # exactly the "Restart=on-failure + SuccessExitStatus" combination
 # README's own exit-code section names as this project's intended use.
+# (Not that this unit would ever actually pass --dry-run itself --
+# ExecStart runs the real thing -- but a bad cascade path or camera
+# index fails the exact same way either way, and that's the scenario
+# this comment is about.)
 Restart=on-failure
 RestartSec=5
 SuccessExitStatus=1
