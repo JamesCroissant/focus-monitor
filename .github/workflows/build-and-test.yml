@@ -194,11 +194,13 @@ Average focus rate: 40.0%"
           fi
           echo "the real binary auto-loaded \$HOME/.focus_monitor.conf with no --config flag, as expected"
 
-      # main.cpp has five distinct exit-1 paths: argument-parse failure,
+      # main.cpp has six distinct exit-1 paths: argument-parse failure,
       # --stats against a missing log (covered above), no display
       # available (covered above), cascade load failure (covered below),
-      # and camera open failure. ParseArgs's own rejection logic is already
-      # exhaustively unit-tested in tests/test_config.cpp, but main.cpp's
+      # camera open failure, and --dry-run's own --session-log directory
+      # check (covered in its own smoke test above). ParseArgs's own
+      # rejection logic is already exhaustively unit-tested in
+      # tests/test_config.cpp, but main.cpp's
       # own wiring of it -- the "Error: " prefix, the usage text printed
       # alongside it, and the exit code itself -- had never been
       # exercised through the actual compiled binary, same gap as the
@@ -220,7 +222,7 @@ Average focus rate: 40.0%"
           fi
           echo "an invalid flag exited 1 with the expected error and usage text"
 
-      # Cascade load failure was the fourth of the five exit-1 paths named
+      # Cascade load failure was the fourth of the six exit-1 paths named
       # above with no coverage here, and unlike the other four, it used to
       # be structurally unreachable in this runner no matter what: the
       # display check ran before the cascade load check in main.cpp, and
