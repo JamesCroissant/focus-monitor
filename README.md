@@ -369,6 +369,10 @@ ended_at,duration_seconds,focus_percent
 `FocusTracker`(グレースピリオド・集中率の計算)、`AlertScheduler`(アラートの
 発火タイミング。`--alert-interval 0` が一定間隔での繰り返しではなく、
 delay 経過後の全呼び出しで発火することの確認を含む)、`Config`(コマンドライン引数のパース。
+`--min-face-size`/`--max-face-size`/`--width`/`--height`/`--min-neighbors`/
+`--max-consecutive-empty-frames` の6つが共有する `parse_positive_int` 自身の
+「数値の後に余分な文字列が続く場合は拒否する」チェックを、この6つすべての
+フラグ経由で(以前は `--max-consecutive-empty-frames` 経由でしか)確認すること、
 `--config PATH` によるファイル読み込み -- ファイル側の設定がコマンドライン引数と
 同じように適用されること、コメント行・空行が無視されること、同じフラグが
 コマンドライン側にもあればそちらが優先されること(`--config` 自身がその

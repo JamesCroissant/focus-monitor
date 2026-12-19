@@ -83,6 +83,19 @@ void NonPositiveMinFaceSizeIsRejected() {
   CHECK(!ParseArgs({"--min-face-size", "-30"}).ok);
 }
 
+// parse_positive_int's own "consumed != value.size()" check already
+// rejects a value like "60abc" exactly the same way --camera's and
+// --scale-factor's own trailing-garbage tests cover for their own
+// (separately-implemented) numeric parsing -- but until now nothing
+// exercised that same, shared check through any of the six flags that
+// actually use parse_positive_int (--min-face-size/--max-face-size/
+// --width/--height/--min-neighbors/--max-consecutive-empty-frames; the
+// last of those already has its own trailing-garbage test, the other
+// five didn't).
+void MinFaceSizeWithTrailingGarbageIsRejected() {
+  CHECK(!ParseArgs({"--min-face-size", "60abc"}).ok);
+}
+
 // --width/--height default to 0 ("don't ask", leave the camera at
 // whatever it opens with) -- min_face_size_px's own comment already
 // names camera resolution as the reason the right face-size value
@@ -99,6 +112,11 @@ void NonPositiveWidthOrHeightIsRejected() {
   CHECK(!ParseArgs({"--width", "-1"}).ok);
   CHECK(!ParseArgs({"--height", "0"}).ok);
   CHECK(!ParseArgs({"--height", "-1"}).ok);
+}
+
+void WidthOrHeightWithTrailingGarbageIsRejected() {
+  CHECK(!ParseArgs({"--width", "1920px"}).ok);
+  CHECK(!ParseArgs({"--height", "1080px"}).ok);
 }
 
 // detectMultiScale's scaleFactor/minNeighbors were hardcoded in main.cpp
@@ -141,6 +159,10 @@ void NonPositiveMinNeighborsIsRejected() {
   CHECK(!ParseArgs({"--min-neighbors", "-2"}).ok);
 }
 
+void MinNeighborsWithTrailingGarbageIsRejected() {
+  CHECK(!ParseArgs({"--min-neighbors", "4abc"}).ok);
+}
+
 void ScaleFactorWithTrailingGarbageIsRejected() {
   CHECK(!ParseArgs({"--scale-factor", "1.2abc"}).ok);
 }
@@ -163,6 +185,10 @@ void MaxFaceSizeFlagOverridesTheDefault() {
 void NonPositiveMaxFaceSizeIsRejected() {
   CHECK(!ParseArgs({"--max-face-size", "0"}).ok);
   CHECK(!ParseArgs({"--max-face-size", "-10"}).ok);
+}
+
+void MaxFaceSizeWithTrailingGarbageIsRejected() {
+  CHECK(!ParseArgs({"--max-face-size", "400abc"}).ok);
 }
 
 // detectMultiScale's [minSize, maxSize] search range would otherwise be
@@ -608,17 +634,21 @@ int main() {
   RUN_TEST(DefaultsWhenNoArgsGiven);
   RUN_TEST(MinFaceSizeFlagOverridesTheDefault);
   RUN_TEST(NonPositiveMinFaceSizeIsRejected);
+  RUN_TEST(MinFaceSizeWithTrailingGarbageIsRejected);
   RUN_TEST(WidthAndHeightFlagsOverrideTheDefault);
   RUN_TEST(NonPositiveWidthOrHeightIsRejected);
+  RUN_TEST(WidthOrHeightWithTrailingGarbageIsRejected);
   RUN_TEST(ScaleFactorAndMinNeighborsDefaultToTheirPreviousHardcodedValues);
   RUN_TEST(ScaleFactorAndMinNeighborsFlagsOverrideTheDefault);
   RUN_TEST(ScaleFactorAtOrBelowOneIsRejected);
   RUN_TEST(NonFiniteScaleFactorIsRejected);
   RUN_TEST(NonPositiveMinNeighborsIsRejected);
+  RUN_TEST(MinNeighborsWithTrailingGarbageIsRejected);
   RUN_TEST(ScaleFactorWithTrailingGarbageIsRejected);
   RUN_TEST(MaxFaceSizeDefaultsToUnbounded);
   RUN_TEST(MaxFaceSizeFlagOverridesTheDefault);
   RUN_TEST(NonPositiveMaxFaceSizeIsRejected);
+  RUN_TEST(MaxFaceSizeWithTrailingGarbageIsRejected);
   RUN_TEST(MaxFaceSizeSmallerThanMinFaceSizeIsRejected);
   RUN_TEST(MaxFaceSizeEqualToMinFaceSizeIsAccepted);
   RUN_TEST(SessionLogFlagOverridesTheDefaultPath);
