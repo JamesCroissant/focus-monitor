@@ -628,6 +628,66 @@ void EmptyHomeDirSkipsTheDefaultConfigLookup() {
   CHECK(result.config.camera_index == 0);
 }
 
+void ExpandHomeDirTildeExpandsABareTilde() {
+  CHECK(ExpandHomeDirTilde("~", "/home/alice") == "/home/alice");
+}
+
+void ExpandHomeDirTildeExpandsATildeSlashPrefix() {
+  CHECK(ExpandHomeDirTilde("~/notes.csv", "/home/alice") == "/home/alice/notes.csv");
+}
+
+// "~bob" (a different user's home directory) is a shell-level lookup
+// this function deliberately doesn't attempt -- left exactly as
+// written, the same "don't guess at something a real shell needs more
+// than just HOME to resolve" reasoning a bare "~" or "~/..." doesn't
+// run into.
+void ExpandHomeDirTildeLeavesATildeUsernamePrefixAlone() {
+  CHECK(ExpandHomeDirTilde("~bob/notes.csv", "/home/alice") == "~bob/notes.csv");
+}
+
+void ExpandHomeDirTildeLeavesAnOrdinaryPathAlone() {
+  CHECK(ExpandHomeDirTilde("notes.csv", "/home/alice") == "notes.csv");
+  CHECK(ExpandHomeDirTilde("/already/absolute/notes.csv", "/home/alice") ==
+        "/already/absolute/notes.csv");
+}
+
+void ExpandHomeDirTildeLeavesValueAloneWithNullOrEmptyHomeDir() {
+  CHECK(ExpandHomeDirTilde("~/notes.csv", nullptr) == "~/notes.csv");
+  CHECK(ExpandHomeDirTilde("~/notes.csv", "") == "~/notes.csv");
+}
+
+// The three real ParseArgs call sites that feed a user-typed path
+// through ExpandHomeDirTilde: --session-log's own value, a bare
+// positional cascade_path, and --config's own PATH value -- confirmed
+// end to end (not just unit-testing ExpandHomeDirTilde in isolation),
+// since what actually matters is that ParseArgs really does call it at
+// each of these three places.
+void SessionLogFlagExpandsATildePrefix() {
+  const TempHomeDir home;
+  const auto result = ParseArgs({"--session-log", "~/notes.csv"}, home.path());
+  CHECK(result.ok);
+  CHECK(result.config.session_log_path == std::string(home.path()) + "/notes.csv");
+}
+
+void PositionalCascadePathExpandsATildePrefix() {
+  const TempHomeDir home;
+  const auto result = ParseArgs({"~/my_cascade.xml"}, home.path());
+  CHECK(result.ok);
+  CHECK(result.config.cascade_path == std::string(home.path()) + "/my_cascade.xml");
+}
+
+void ConfigFlagPathExpandsATildePrefix() {
+  const TempHomeDir home;
+  // The file itself doesn't need to exist at the expanded path for this
+  // test -- a missing file is already covered by MissingConfigFileIsRejected
+  // elsewhere; what's being confirmed here is specifically that ParseArgs
+  // expanded the tilde before ever trying to open it, which shows up as
+  // the error naming the *expanded* path, not the literal "~/..." one.
+  const auto result = ParseArgs({"--config", "~/nonexistent.conf"}, home.path());
+  CHECK(!result.ok);
+  CHECK(result.error.find(std::string(home.path()) + "/nonexistent.conf") != std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -700,5 +760,13 @@ int main() {
   RUN_TEST(CommandLineFlagOverridesTheDefaultConfigFile);
   RUN_TEST(NullHomeDirSkipsTheDefaultConfigLookup);
   RUN_TEST(EmptyHomeDirSkipsTheDefaultConfigLookup);
+  RUN_TEST(ExpandHomeDirTildeExpandsABareTilde);
+  RUN_TEST(ExpandHomeDirTildeExpandsATildeSlashPrefix);
+  RUN_TEST(ExpandHomeDirTildeLeavesATildeUsernamePrefixAlone);
+  RUN_TEST(ExpandHomeDirTildeLeavesAnOrdinaryPathAlone);
+  RUN_TEST(ExpandHomeDirTildeLeavesValueAloneWithNullOrEmptyHomeDir);
+  RUN_TEST(SessionLogFlagExpandsATildePrefix);
+  RUN_TEST(PositionalCascadePathExpandsATildePrefix);
+  RUN_TEST(ConfigFlagPathExpandsATildePrefix);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }

@@ -156,6 +156,40 @@ inline std::optional<std::vector<std::string>> ReadConfigFileArgs(const std::str
   return tokens;
 }
 
+// Expands a leading "~" (bare, or followed by "/...") to home_dir, the
+// same shorthand an interactive shell already expands for a value typed
+// directly on a real command line -- before this existed, that courtesy
+// quietly stopped at the edge of anything NOT typed into an interactive
+// shell: a value read back out of a --config file (ReadConfigFileArgs
+// above has no shell of its own to do this), or this whole program
+// invoked from a context that never runs through a shell at all (a
+// systemd unit's plain ExecStart=, a script calling execve() directly
+// with a literal argv). Confirmed the gap was real, not just
+// theoretical: a --config file setting "--session-log ~/mylog.csv" left
+// the tilde completely untouched, reported verbatim in --stats's own
+// "No session log found at ~/mylog.csv" error, while the identical value
+// typed directly into a real interactive shell's command line already
+// worked -- the shell itself had expanded it to an absolute path before
+// this program ever saw argv. Deliberately narrow: only a bare "~" or
+// "~/..." expands (the one shape every shell's own tilde expansion needs
+// no external user-database lookup for either); "~username" (a
+// different user's home directory) is left exactly as written rather
+// than guessed at. `home_dir == nullptr` or `""` (unset/emptily-set
+// HOME) leaves `value` untouched, the same as every caller that doesn't
+// care about this at all.
+inline std::string ExpandHomeDirTilde(const std::string& value, const char* home_dir) {
+  if (home_dir == nullptr || home_dir[0] == '\0') {
+    return value;
+  }
+  if (value == "~") {
+    return home_dir;
+  }
+  if (value.rfind("~/", 0) == 0) {
+    return std::string(home_dir) + value.substr(1);
+  }
+  return value;
+}
+
 // The file name ParseArgs below looks for in home_dir when no explicit
 // --config flag is given at all -- the same "~/.<toolname>rc"-style
 // convention many CLI tools use so a persistent preference never has to
@@ -215,6 +249,14 @@ constexpr const char* kDefaultConfigFileName = ".focus_monitor.conf";
 // call below. Passing `home_dir == nullptr` (or an empty string) skips
 // this lookup entirely, as if no HOME were set.
 //
+// `home_dir` is also used, via ExpandHomeDirTilde above, to expand a
+// leading "~" on --config's own PATH, --session-log's PATH, and a bare
+// positional cascade_path -- the same courtesy an interactive shell
+// already gives a value typed directly on a real command line, extended
+// here to a value read back out of a --config file (which has no shell
+// of its own to do this) or to this whole program being invoked from a
+// context that never runs through a shell at all.
+//
 // --help/-h anywhere in `args` short-circuits all of the above: returns
 // immediately with `help_requested == true` and `ok == true`, without
 // validating (or even looking at) anything else, including --config --
@@ -266,7 +308,7 @@ inline ParseArgsResult ParseArgs(const std::vector<std::string>& args, const cha
           result.error = "--config requires a value";
           return result;
         }
-        config_path = args[i + 1];
+        config_path = ExpandHomeDirTilde(args[i + 1], home_dir);
         have_config_flag = true;
         ++i;  // Also skip the value that belongs to this --config.
         continue;
@@ -405,7 +447,7 @@ inline ParseArgsResult ParseArgs(const std::vector<std::string>& args, const cha
       if (!value) {
         return result;
       }
-      result.config.session_log_path = *value;
+      result.config.session_log_path = ExpandHomeDirTilde(*value, home_dir);
     } else if (arg == "--no-session-log") {
       result.config.session_log_path.clear();
     } else if (arg == "--stats") {
@@ -501,7 +543,7 @@ inline ParseArgsResult ParseArgs(const std::vector<std::string>& args, const cha
         result.error = "unexpected extra argument: " + arg;
         return result;
       }
-      result.config.cascade_path = arg;
+      result.config.cascade_path = ExpandHomeDirTilde(arg, home_dir);
       have_positional = true;
     }
   }

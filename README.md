@@ -213,6 +213,18 @@ systemctl --user enable --now focus-monitor.service
     [--max-consecutive-empty-frames N] [--stats] [--dry-run] [--config PATH] [--version] [--help]
 ```
 
+`cascade_path`(位置引数)、`--session-log PATH`、`--config PATH` の3箇所は、
+先頭が `~` または `~/...` の場合に `$HOME` へ展開される(`src/config.h` の
+`ExpandHomeDirTilde`)。対話シェルから直接タイプした値はシェル自身がすでに
+`~` を展開してくれるが、`--config` ファイルの中に書いた値(シェルを一切
+経由しない)や、systemd ユニットの `ExecStart=` ・スクリプトから `execve`
+で直接起動する場合の引数には、そのシェルの恩恵が及ばない -- 実際に
+`--config` ファイル内で `--session-log ~/mylog.csv` と書いた場合、以前は
+`~` が展開されず文字通りの `~/mylog.csv` というパスとして扱われてしまう
+(`--stats` 実行時に `No session log found at ~/mylog.csv` とそのまま
+表示される)ことを直接確認した上で修正したもの。`~username`(別ユーザーの
+ホームディレクトリ)は展開されず、そのまま残る。
+
 - `--camera N`: 使用するカメラのデバイス番号(既定 0)。負の値はエラーになる。
 - `--width PX` / `--height PX`: カメラの解像度を指定する(既定はカメラ
   オープン時のデフォルト解像度のまま)。`cv::VideoCapture::set` へそのまま
@@ -381,7 +393,12 @@ delay 経過後の全呼び出しで発火することの確認を含む)、`Con
 -- 存在する場合はそちらが読み込まれること、存在しない場合はエラーにならず
 既定値のままであること、明示的な `--config` やコマンドライン側の同じフラグが
 あれば常にそちらが優先されること、`HOME` が未設定(あるいは空)の場合は
-この自動読み込み自体が行われないことを含む)、`session_logger`
+この自動読み込み自体が行われないことを含む)、`ExpandHomeDirTilde`
+(`~`/`~/...` が `home_dir` へ展開されること、`~username` やすでに絶対パスの
+値はそのまま残ること、`home_dir` が `nullptr`/空文字列の場合は一切展開しない
+こと、および `--session-log`・位置引数の `cascade_path`・`--config` 自身の
+PATH という実際の3つの呼び出し箇所すべてで本当に展開が働いていることを
+end-to-end で確認することを含む)、`session_logger`
 (セッションサマリの CSV フォーマットとファイル追記 -- ファイルが単に存在しない
 場合だけでなく、既存だが空のファイルに対してもヘッダ行が書き込まれることを含む
 -- 、および `--stats` が使う
