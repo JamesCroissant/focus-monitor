@@ -197,10 +197,22 @@ Average focus rate: 40.0%"
       # main.cpp has six distinct exit-1 paths: argument-parse failure,
       # --stats against a missing log (covered above), no display
       # available (covered above), cascade load failure (covered below),
-      # camera open failure, and --dry-run's own --session-log directory
-      # check (covered in its own smoke test above). ParseArgs's own
-      # rejection logic is already exhaustively unit-tested in
-      # tests/test_config.cpp, but main.cpp's
+      # camera open failure (the plain-run case has no smoke test here at
+      # all -- see its own comment below -- but the --dry-run smoke test
+      # further below exercises the same check, just reached through
+      # --dry-run's own early-return path instead), and --dry-run's own
+      # --session-log directory check. That sixth path is *not* actually
+      # covered by any smoke test in this file, despite this comment
+      # previously claiming it was: that check only runs after the
+      # camera opens successfully, and this runner has no camera at all,
+      # so --dry-run here always fails at the camera-open check first --
+      # confirmed directly by running --dry-run with a deliberately
+      # nonexistent --session-log directory locally and seeing "Failed to
+      # open camera", never the directory-check's own message. The same
+      # structural gap as the plain-run camera-open-failure case just
+      # named above, just one check further down the same path.
+      # ParseArgs's own rejection logic is already exhaustively
+      # unit-tested in tests/test_config.cpp, but main.cpp's
       # own wiring of it -- the "Error: " prefix, the usage text printed
       # alongside it, and the exit code itself -- had never been
       # exercised through the actual compiled binary, same gap as the
