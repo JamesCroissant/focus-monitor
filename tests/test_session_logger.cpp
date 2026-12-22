@@ -24,7 +24,16 @@ void FormatsATimestampDurationAndPercentage() {
   // 123.45 rounds to 123.5 at one decimal place (fixed/setprecision
   // rounds to nearest, and 123.45 isn't exactly representable in binary
   // floating point -- its actual stored value is just above 123.45).
-  CHECK(line == "2024-01-02T03:04:05Z,123.5,87.6");
+  // alert_count defaults to 0 in MakeSummary(), and is a plain integer
+  // (no decimal point, unlike the two fields before it).
+  CHECK(line == "2024-01-02T03:04:05Z,123.5,87.6,0");
+}
+
+void FormatsANonzeroAlertCount() {
+  SessionSummary summary = MakeSummary();
+  summary.alert_count = 3;
+  const std::string line = FormatSessionSummaryLine(summary);
+  CHECK(line == "2024-01-02T03:04:05Z,123.5,87.6,3");
 }
 
 void ZeroFocusRatioFormatsAsZeroPercent() {
@@ -57,7 +66,8 @@ void AppendingToANewFileWritesHeaderThenOneLine() {
   CHECK(ok);
 
   const std::string contents = ReadFile(path);
-  CHECK(contents == "ended_at,duration_seconds,focus_percent\n2024-01-02T03:04:05Z,123.5,87.6\n");
+  CHECK(contents ==
+        "ended_at,duration_seconds,focus_percent,alert_count\n2024-01-02T03:04:05Z,123.5,87.6,0\n");
 
   std::filesystem::remove(path);
 }
@@ -81,7 +91,8 @@ void AppendingToAPreExistingEmptyFileStillWritesTheHeader() {
   CHECK(ok);
 
   const std::string contents = ReadFile(path);
-  CHECK(contents == "ended_at,duration_seconds,focus_percent\n2024-01-02T03:04:05Z,123.5,87.6\n");
+  CHECK(contents ==
+        "ended_at,duration_seconds,focus_percent,alert_count\n2024-01-02T03:04:05Z,123.5,87.6,0\n");
 
   std::filesystem::remove(path);
 }
@@ -99,9 +110,9 @@ void AppendingToAnExistingFileDoesNotDuplicateTheHeader() {
 
   const std::string contents = ReadFile(path);
   // Exactly one header line, followed by exactly the two data lines.
-  CHECK(contents == "ended_at,duration_seconds,focus_percent\n"
-                     "2024-01-02T03:04:05Z,123.5,87.6\n"
-                     "2024-01-02T03:04:05Z,10.0,50.0\n");
+  CHECK(contents == "ended_at,duration_seconds,focus_percent,alert_count\n"
+                     "2024-01-02T03:04:05Z,123.5,87.6,0\n"
+                     "2024-01-02T03:04:05Z,10.0,50.0,0\n");
 
   std::filesystem::remove(path);
 }
@@ -305,6 +316,100 @@ void LineWithImplausibleFocusPercentIsSkippedRatherThanSkewingTheAverage() {
   std::filesystem::remove(path);
 }
 
+// A plain sum across sessions, not weighted by duration the way
+// average_focus_percent is -- a short session with many alerts still
+// contributes its full count.
+void StatsAggregatesAlertCountAcrossSessions() {
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "focus_monitor_test_stats_alert_count.csv";
+  std::filesystem::remove(path);
+  SessionSummary a = MakeSummary();
+  a.alert_count = 3;
+  SessionSummary b = MakeSummary();
+  b.alert_count = 5;
+  CHECK(AppendSessionSummary(path.string(), a));
+  CHECK(AppendSessionSummary(path.string(), b));
+
+  const auto stats = ReadSessionLogStats(path.string());
+  CHECK(stats.has_value());
+  CHECK(stats->session_count == 2);
+  CHECK(stats->total_alert_count == 8);
+
+  std::filesystem::remove(path);
+}
+
+// A log written before alert_count existed has the old 3-column header
+// and 3-column data lines -- both still have to read back cleanly, with
+// alert_count simply contributing 0 per line, not treated as malformed
+// just because a field added later is missing from data written
+// earlier.
+void OldThreeColumnLogLinesDefaultAlertCountToZero() {
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "focus_monitor_test_stats_old_format.csv";
+  std::ofstream out(path);
+  out << "ended_at,duration_seconds,focus_percent\n"
+      << "2024-01-02T03:04:05Z,100.0,80.0\n"
+      << "2024-01-02T03:04:05Z,200.0,60.0\n";
+  out.close();
+
+  const auto stats = ReadSessionLogStats(path.string());
+  CHECK(stats.has_value());
+  CHECK(stats->session_count == 2);
+  CHECK_NEAR(stats->total_duration_seconds, 300.0, 1e-9);
+  CHECK(stats->total_alert_count == 0);
+
+  std::filesystem::remove(path);
+}
+
+// Same trailing-garbage hazard as duration/focus_percent
+// (LineWithTrailingGarbageAfterANumberIsSkipped above), just on the
+// fourth field: std::stoll silently accepts "3garbage" as 3, ignoring
+// the rest, unless the full-field-consumed check catches it. A
+// malformed alert_count invalidates the whole line, the same strictness
+// as a malformed duration or focus_percent gets -- not just a zeroed
+// alert_count on an otherwise-counted session.
+void LineWithTrailingGarbageAfterAlertCountIsSkipped() {
+  const std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                      "focus_monitor_test_stats_alert_count_garbage.csv";
+  std::ofstream out(path);
+  out << "ended_at,duration_seconds,focus_percent,alert_count\n"
+      << "2024-01-02T03:04:05Z,100.0,80.0,3garbage\n"
+      << "2024-01-02T03:04:05Z,200.0,60.0,5\n";
+  out.close();
+
+  const auto stats = ReadSessionLogStats(path.string());
+  CHECK(stats.has_value());
+  CHECK(stats->session_count == 1);
+  CHECK_NEAR(stats->total_duration_seconds, 200.0, 1e-9);
+  CHECK(stats->total_alert_count == 5);
+
+  std::filesystem::remove(path);
+}
+
+// A negative or implausibly large alert_count is just as clearly
+// corrupted as an implausible duration or focus_percent -- a real
+// session's own alert_count is never negative (main.cpp only ever
+// increments it) and never anywhere near kMaxPlausibleAlertCount.
+void LineWithImplausibleAlertCountIsSkippedRatherThanSkewingTheTotal() {
+  const std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                      "focus_monitor_test_stats_alert_count_implausible.csv";
+  std::ofstream out(path);
+  out << "ended_at,duration_seconds,focus_percent,alert_count\n"
+      << "2024-01-02T03:04:05Z,100.0,80.0,4\n"
+      << "2024-01-02T03:04:05Z,100.0,80.0,-1\n"
+      << "2024-01-02T03:04:05Z,100.0,80.0,99999999999\n"
+      << "2024-01-02T03:04:05Z,200.0,60.0,6\n";
+  out.close();
+
+  const auto stats = ReadSessionLogStats(path.string());
+  CHECK(stats.has_value());
+  CHECK(stats->session_count == 2);
+  CHECK_NEAR(stats->total_duration_seconds, 300.0, 1e-9);
+  CHECK(stats->total_alert_count == 10);
+
+  std::filesystem::remove(path);
+}
+
 // A CRLF ("\r\n") log -- the convention a hand-edited or Windows-side-
 // touched file (Excel, a shared drive, ...) can easily end up with --
 // has to parse identically to a plain LF one. std::ofstream on Linux
@@ -351,6 +456,7 @@ void SessionLogDirectoryDoesNotExistForANonexistentDirectory() {
 
 int main() {
   RUN_TEST(FormatsATimestampDurationAndPercentage);
+  RUN_TEST(FormatsANonzeroAlertCount);
   RUN_TEST(ZeroFocusRatioFormatsAsZeroPercent);
   RUN_TEST(FullFocusRatioFormatsAsHundredPercent);
   RUN_TEST(AppendingToANewFileWritesHeaderThenOneLine);
@@ -366,6 +472,10 @@ int main() {
   RUN_TEST(LineWithNonFiniteDurationIsSkippedRatherThanPoisoningTheTotal);
   RUN_TEST(LineWithImplausibleDurationIsSkippedRatherThanOverflowing);
   RUN_TEST(LineWithImplausibleFocusPercentIsSkippedRatherThanSkewingTheAverage);
+  RUN_TEST(StatsAggregatesAlertCountAcrossSessions);
+  RUN_TEST(OldThreeColumnLogLinesDefaultAlertCountToZero);
+  RUN_TEST(LineWithTrailingGarbageAfterAlertCountIsSkipped);
+  RUN_TEST(LineWithImplausibleAlertCountIsSkippedRatherThanSkewingTheTotal);
   RUN_TEST(CrlfLineEndingsParseTheSameAsPlainLf);
   RUN_TEST(SessionLogDirectoryExistsForAPathInAnExistingDirectory);
   RUN_TEST(SessionLogDirectoryExistsForABareFilenameWithNoDirectoryComponent);

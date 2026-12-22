@@ -100,7 +100,8 @@ ended_at,duration_seconds,focus_percent
 CSV
           expected="Sessions recorded: 2
 Total tracked time: 400s
-Average focus rate: 80.0%"
+Average focus rate: 80.0%
+Total alerts: 0"
           output="$(./focus_monitor --stats --session-log "$log_path")"
           status=$?
           rm -f "$log_path"
@@ -142,7 +143,8 @@ CSV
 CONF
           expected="Sessions recorded: 1
 Total tracked time: 200s
-Average focus rate: 70.0%"
+Average focus rate: 70.0%
+Total alerts: 0"
           output="$(./focus_monitor --config "$config_path")"
           status=$?
           rm -f "$log_path" "$config_path"
@@ -180,7 +182,8 @@ CSV
 CONF
           expected="Sessions recorded: 1
 Total tracked time: 50s
-Average focus rate: 40.0%"
+Average focus rate: 40.0%
+Total alerts: 0"
           output="$(HOME="$fake_home" ./focus_monitor)"
           status=$?
           rm -f "$log_path"

@@ -111,9 +111,9 @@ C++ / OpenCV を用いて、カメラ映像から人の顔を検出し、パソ�
   節を参照。
 - `--session-log` に書き続けてきた CSV は追記されるだけで、これまで
   `focus_monitor` 自身がそれを読み返すことはなかった。`--stats` でこれまでの
-  セッション履歴(セッション数・合計追跡時間・長さで重み付けした平均集中率)を
-  集計して表示できる(`src/session_logger.h` の `ReadSessionLogStats`)。
-  カメラは一切開かない。
+  セッション履歴(セッション数・合計追跡時間・長さで重み付けした平均集中率・
+  合計アラート回数)を集計して表示できる(`src/session_logger.h` の
+  `ReadSessionLogStats`)。カメラは一切開かない。
 - `DISPLAY`/`WAYLAND_DISPLAY` のいずれも未設定のときは、プレビューウィンドウを
   開く前にエラーを出して終了コード `1` で終了する(`src/display_availability.h`)。
   これが無いと、systemd のユニットやデスクトップセッションの無い SSH 接続から
@@ -272,14 +272,21 @@ systemctl --user enable --now focus-monitor.service
 - `--stats`: カメラを一切開かず、`--session-log`(既定 `focus_sessions.csv`)の
   これまでの履歴を集計して表示し、終了する。セッション数・合計追跡時間・
   平均集中率(各セッションの長さで重み付けした平均。10分@90%のセッションは
-  10秒@10%のセッションより平均への影響が大きい)を表示する。ログファイルが
-  存在しない場合はエラーになるため、`--no-session-log` と併用はできない。
+  10秒@10%のセッションより平均への影響が大きい)・合計アラート回数
+  (`alert_count` 列の単純合計。平均集中率と違い長さで重み付けしない --
+  アラート回数はセッションの長さに対する割合ではなく、そもそもの発生
+  回数そのものなので)を表示する。合計アラート回数は、まだ `alert_count`
+  列が存在しなかった頃のログ行(3列構成)も 0 として読み込める
+  (「分からない」を「0 だった」と区別せず扱う、既存の集中率の範囲外の
+  値と同じ考え方)。ログファイルが存在しない場合はエラーになるため、
+  `--no-session-log` と併用はできない。
 
   ```sh
   $ ./build/focus_monitor --stats
   Sessions recorded: 12
   Total tracked time: 8640s
   Average focus rate: 78.3%
+  Total alerts: 47
   ```
 - `--dry-run`: カスケードファイルが読み込めること、指定したカメラ番号が
   オープンできること、`--session-log`(無効化していない場合)の出力先
@@ -362,13 +369,23 @@ systemctl --user enable --now focus-monitor.service
 既存だが空(0バイト)のファイルに対しても同様にヘッダ行を書き込む):
 
 ```
-ended_at,duration_seconds,focus_percent
-2026-10-22T01:23:45Z,312.4,87.6
+ended_at,duration_seconds,focus_percent,alert_count
+2026-10-22T01:23:45Z,312.4,87.6,3
 ```
 
 - `ended_at`: セッション終了時刻(UTC、ISO 8601)。
 - `duration_seconds`: セッションの長さ(秒)。
 - `focus_percent`: セッション全体に占める Focused 時間の割合(0-100%)。
+- `alert_count`: セッション中に `AlertScheduler::ShouldAlert()` が true を
+  返した(=実際に通知を発火した)回数。`focus_percent` と似ているようで
+  実は違う情報を表す: 同じ `focus_percent` でも、長い1回の離席なら
+  アラートは数回しか鳴らないが、同じ合計離席時間を何度も細切れの離席で
+  過ごした場合は離席に戻るたびに `AlertScheduler` の delay がリセットされ、
+  はるかに多い回数鳴る。この列が無かった頃(3列構成)のログ行は
+  `alert_count` が記録されていないため、読み込み時は 0 として扱われる
+  (「0 回だった」のか「そもそも記録していなかった」のかを区別できないが、
+  これは `--stats` が既存の `focus_percent` の範囲外チェックと同様に
+  「分からないものは 0 として扱う」という割り切りによるもの)。
 
 `duration_seconds` と `focus_percent` は必ず同じ時間区間(セッション開始から
 実際の終了時刻まで)を指す。`focus_percent` の計算に使う内部の集計は実際には
@@ -420,7 +437,12 @@ end-to-end で確認することを含む)、`session_logger`
 Windows側で触られたファイルが CRLF になり得るため -- 各行の末尾に残る`\r`が
 focus_percent フィールドの一部として扱われてしまい、`std::stod`の
 「文字列全体を消費したか」チェックに引っかかって行全体が壊れた行として
-スキップされてしまう、という実際に再現した不具合を修正したもの)、および
+スキップされてしまう、という実際に再現した不具合を修正したもの)、
+`alert_count`(セッション間の単純合計であること、この列が無かった頃の
+3列構成のログ行も 0 として読み込めること、`duration_seconds`/
+`focus_percent` と同様に数値の後に余分な文字列が続く値や負・極端に
+大きい値を持つ行は `alert_count` 単体の問題としてではなく行全体が
+壊れた行としてスキップされることを含む)、および
 `--dry-run` が使う `SessionLogDirectoryExists`(ディレクトリ部分を含むパスでは
 実際にそのディレクトリが存在するかどうかを、含まない素のファイル名では
 常に真を返すことをそれぞれ確認)を含む)、

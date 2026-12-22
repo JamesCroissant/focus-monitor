@@ -112,6 +112,7 @@ int main(int argc, char** argv) {
                << "s" << std::endl;
     std::cout << "Average focus rate: " << std::fixed << std::setprecision(1)
                << stats->average_focus_percent << "%" << std::endl;
+    std::cout << "Total alerts: " << stats->total_alert_count << std::endl;
     return 0;
   }
 
@@ -235,6 +236,11 @@ int main(int argc, char** argv) {
   std::vector<cv::Rect> faces;
   ConsecutiveFailureGuard empty_frame_guard(config.max_consecutive_empty_frames);
   bool camera_disconnected = false;
+  // Counts every frame AlertScheduler::ShouldAlert() actually returns
+  // true on, for this session's own SessionSummary::alert_count (see
+  // its own comment in session_logger.h for why this is worth recording
+  // separately from focus_ratio).
+  int alert_count = 0;
   while (!ShutdownFlag::Instance().Requested()) {
     camera >> frame;
     if (frame.empty()) {
@@ -292,6 +298,7 @@ int main(int argc, char** argv) {
     }
 
     if (alert_scheduler.ShouldAlert(tracker.focused(), tracker.StateChangedAt(), now)) {
+      ++alert_count;
       const int unfocused_seconds = static_cast<int>(tracker.SecondsInCurrentState(now));
       notifier.Notify("Focus Monitor", "No face detected for " +
                                             std::to_string(unfocused_seconds) +
@@ -341,7 +348,7 @@ int main(int argc, char** argv) {
     tracker.Update(tracker.focused(), session_end);
     const double duration_seconds = std::chrono::duration<double>(session_end - session_start).count();
     const SessionSummary summary{std::chrono::system_clock::now(), duration_seconds,
-                                  tracker.FocusRatio()};
+                                  tracker.FocusRatio(), alert_count};
     if (!AppendSessionSummary(config.session_log_path, summary)) {
       std::cerr << "[focus-monitor] Warning: failed to write session log to "
                 << config.session_log_path << std::endl;

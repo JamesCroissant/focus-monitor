@@ -21,6 +21,20 @@ struct SessionSummary {
   // Fraction of the session spent focused, in [0, 1] (FocusTracker's
   // FocusRatio()).
   double focus_ratio = 0.0;
+  // How many times AlertScheduler::ShouldAlert() returned true during
+  // this session -- a count of distraction *episodes* noticed loudly
+  // enough to alert on, not the same thing focus_ratio already reports.
+  // Two sessions can share the same focus_ratio while telling very
+  // different stories: one long unbroken unfocused stretch alerts only
+  // a handful of times (one AlertScheduler::ShouldAlert() dely, then a
+  // slow repeat_interval trickle), while the same total unfocused time
+  // split across many short episodes -- getting up, coming back, losing
+  // focus again -- resets AlertScheduler on every return to focus and
+  // re-fires its initial delay each time, alerting far more often for
+  // the same focus_ratio. Until now that distinction was never recorded
+  // anywhere, so a user reviewing --stats across sessions had no way to
+  // tell which of those two very different patterns they'd actually had.
+  int alert_count = 0;
 };
 
 namespace session_logger_internal {
@@ -37,13 +51,14 @@ inline std::string FormatTimestamp(std::chrono::system_clock::time_point tp) {
 }  // namespace session_logger_internal
 
 // One CSV line (no trailing newline): ISO-8601 UTC end timestamp, session
-// duration in seconds (1 decimal), and focus ratio as a 0-100 percentage
-// (1 decimal).
+// duration in seconds (1 decimal), focus ratio as a 0-100 percentage
+// (1 decimal), and the number of times an alert fired (a plain integer,
+// not a percentage or a duration -- no decimal point).
 inline std::string FormatSessionSummaryLine(const SessionSummary& summary) {
   std::ostringstream out;
   out << session_logger_internal::FormatTimestamp(summary.ended_at) << "," << std::fixed
       << std::setprecision(1) << summary.duration_seconds << "," << std::fixed
-      << std::setprecision(1) << (summary.focus_ratio * 100.0);
+      << std::setprecision(1) << (summary.focus_ratio * 100.0) << "," << summary.alert_count;
   return out.str();
 }
 
@@ -61,6 +76,16 @@ struct SessionLogStats {
   // every session on record happens to have zero duration (nothing to
   // weight by).
   double average_focus_percent = 0.0;
+  // Sum of every session's own SessionSummary::alert_count on record.
+  // A plain sum, not weighted by duration like average_focus_percent --
+  // an alert count is already an absolute count of distraction episodes,
+  // not a rate that needs normalizing against how long the session ran.
+  // A log written before this field existed (just "ended_at,
+  // duration_seconds,focus_percent") has no alert_count to read back at
+  // all; ReadSessionLogStats treats every such line as contributing 0,
+  // the same "can't tell, so don't pretend otherwise" default this field
+  // would already report for an actual zero-alert session.
+  long long total_alert_count = 0;
 };
 
 // Upper bound on a single session's duration_seconds field, in seconds
@@ -77,6 +102,18 @@ struct SessionLogStats {
 // Negative durations are rejected by the same check -- never legitimate
 // either, and cheap to cover alongside the upper bound.
 constexpr double kMaxPlausibleDurationSeconds = 1e9;
+
+// Upper bound on a single session's alert_count field -- absurdly larger
+// than any real session could ever reach (AlertScheduler's own fastest
+// possible cadence is once per processed camera frame, with
+// --alert-interval 0 -- see its own comment -- and even a multi-day
+// session at a typical ~30fps comes nowhere close to this), but still
+// comfortably representable after being parsed and summed across many
+// sessions into SessionLogStats::total_alert_count without that running
+// total itself growing implausible. A finite, fully-consumed, non-
+// negative integer larger than this is just as clearly corrupted data
+// as the kMaxPlausibleDurationSeconds case right above it.
+constexpr long long kMaxPlausibleAlertCount = 1'000'000'000;
 
 // Reads back every line AppendSessionSummary has ever appended to `path`
 // and summarizes it. Returns std::nullopt if `path` doesn't exist or
@@ -113,7 +150,13 @@ inline std::optional<SessionLogStats> ReadSessionLogStats(const std::string& pat
     if (!line.empty() && line.back() == '\r') {
       line.pop_back();
     }
-    const bool is_header = first_line && line == "ended_at,duration_seconds,focus_percent";
+    // Recognizes both the original 3-column header and the current
+    // 4-column one (with alert_count) -- a log file written before
+    // alert_count existed still has the old header line verbatim, and
+    // this function has no reason to treat that as malformed just
+    // because a newer field was added after it was written.
+    const bool is_header = first_line && (line == "ended_at,duration_seconds,focus_percent" ||
+                                           line == "ended_at,duration_seconds,focus_percent,alert_count");
     first_line = false;
     if (is_header || line.empty()) {
       continue;
@@ -125,9 +168,17 @@ inline std::optional<SessionLogStats> ReadSessionLogStats(const std::string& pat
     if (first_comma == std::string::npos || second_comma == std::string::npos) {
       continue;
     }
+    // A third comma, introducing alert_count, is optional -- a line
+    // written before that field existed has only "text,number,number"
+    // and ends right after focus_percent, which is exactly as valid a
+    // line as it always was; its missing alert_count is handled below,
+    // after focus_percent itself is confirmed to parse cleanly.
+    const auto third_comma = line.find(',', second_comma + 1);
     try {
       const std::string duration_field = line.substr(first_comma + 1, second_comma - first_comma - 1);
-      const std::string focus_percent_field = line.substr(second_comma + 1);
+      const std::string focus_percent_field = third_comma == std::string::npos
+                                                    ? line.substr(second_comma + 1)
+                                                    : line.substr(second_comma + 1, third_comma - second_comma - 1);
       // std::stod only parses a leading numeric prefix and otherwise
       // ignores the rest of the string -- "50.0garbage" "succeeds" as
       // 50.0 with no exception at all, silently accepting a line this
@@ -187,9 +238,29 @@ inline std::optional<SessionLogStats> ReadSessionLogStats(const std::string& pat
       if (focus_percent < 0.0 || focus_percent > 100.0) {
         continue;
       }
+      // alert_count defaults to 0 for a line with no third comma at all
+      // (a log written before this field existed -- see SessionLogStats::
+      // total_alert_count's own comment). When present, it gets the same
+      // strictness as duration/focus_percent above: a value with
+      // trailing garbage, or outside [0, kMaxPlausibleAlertCount],
+      // treats the *whole* line as malformed rather than just zeroing
+      // this one field -- a corrupted alert_count is no more trustworthy
+      // a sign of a clean line than a corrupted duration would be.
+      long long alert_count = 0;
+      if (third_comma != std::string::npos) {
+        const std::string alert_count_field = line.substr(third_comma + 1);
+        std::size_t alert_count_consumed = 0;
+        const long long parsed_alert_count = std::stoll(alert_count_field, &alert_count_consumed);
+        if (alert_count_consumed != alert_count_field.size() || parsed_alert_count < 0 ||
+            parsed_alert_count > kMaxPlausibleAlertCount) {
+          continue;
+        }
+        alert_count = parsed_alert_count;
+      }
       ++stats.session_count;
       stats.total_duration_seconds += duration;
       weighted_focus_sum += duration * focus_percent;
+      stats.total_alert_count += alert_count;
     } catch (const std::exception&) {
       continue;
     }
@@ -230,7 +301,7 @@ inline bool AppendSessionSummary(const std::string& path, const SessionSummary& 
     return false;
   }
   if (!file_already_has_a_header) {
-    out << "ended_at,duration_seconds,focus_percent\n";
+    out << "ended_at,duration_seconds,focus_percent,alert_count\n";
   }
   out << FormatSessionSummaryLine(summary) << "\n";
   return static_cast<bool>(out);
