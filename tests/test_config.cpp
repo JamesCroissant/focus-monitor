@@ -321,6 +321,42 @@ void UnknownFlagIsRejected() {
   CHECK(result.error.find("--not-a-real-flag") != std::string::npos);
 }
 
+// A single-dash typo of a real double-dash flag used to fall straight
+// through to the positional-argument branch instead of being rejected
+// here -- this program defines no single-dash flag at all (-h/-v are
+// caught by their own dedicated passes before this loop ever runs), so
+// "-camera" reaching this far is unambiguously a mistake, not a real
+// cascade path. Confirmed directly before this fix: this exact input
+// reported "unexpected extra argument: 5" (blaming "5", the flag's own
+// misread value, as a second positional argument) instead of naming
+// "-camera" as the actual problem.
+void SingleDashTypoOfARealFlagIsRejectedAsAnUnknownFlag() {
+  const auto result = ParseArgs({"-camera", "5"});
+  CHECK(!result.ok);
+  CHECK(result.error.find("-camera") != std::string::npos);
+}
+
+// Same gap, with nothing else on the command line to otherwise trip an
+// error -- confirmed directly before this fix: this silently became
+// the cascade path, only surfacing as a confusing "Failed to load face
+// cascade from: -x" much later in main.cpp, nowhere near the actual
+// typo.
+void BareSingleDashFlagIsRejectedRatherThanTakenAsTheCascadePath() {
+  const auto result = ParseArgs({"-x"});
+  CHECK(!result.ok);
+  CHECK(result.error.find("-x") != std::string::npos);
+}
+
+// A bare "-" (just the dash, nothing after it) isn't a typo of
+// anything -- this program defines no flag that short -- so it's left
+// to fall through to the ordinary positional-argument branch, same as
+// before this fix.
+void BareDashAloneIsStillTreatedAsAPositionalArgument() {
+  const auto result = ParseArgs({"-"});
+  CHECK(result.ok);
+  CHECK(result.config.cascade_path == "-");
+}
+
 void FlagMissingItsValueIsRejected() {
   const auto result = ParseArgs({"--camera"});
   CHECK(!result.ok);
@@ -726,6 +762,9 @@ int main() {
   RUN_TEST(TimingFlagsOverrideTheirDefaults);
   RUN_TEST(PositionalArgumentAndFlagsCanBeMixed);
   RUN_TEST(UnknownFlagIsRejected);
+  RUN_TEST(SingleDashTypoOfARealFlagIsRejectedAsAnUnknownFlag);
+  RUN_TEST(BareSingleDashFlagIsRejectedRatherThanTakenAsTheCascadePath);
+  RUN_TEST(BareDashAloneIsStillTreatedAsAPositionalArgument);
   RUN_TEST(FlagMissingItsValueIsRejected);
   RUN_TEST(NonNumericCameraValueIsRejected);
   RUN_TEST(NumericValueWithTrailingGarbageIsRejected);

@@ -533,7 +533,28 @@ inline ParseArgsResult ParseArgs(const std::vector<std::string>& args, const cha
         result.error = arg + " expects a finite number greater than 1.0, got '" + *value + "'";
         return result;
       }
-    } else if (arg.rfind("--", 0) == 0) {
+    } else if (arg.rfind("--", 0) == 0 || (arg.size() > 1 && arg[0] == '-')) {
+      // Catches a single-dash typo of a real flag (`-camera 5` for
+      // `--camera 5`), not just an unrecognized `--`-prefixed one.
+      // Before this, `arg.rfind("--", 0) == 0` alone let any
+      // single-dash argument fall straight through to the plain
+      // positional-argument branch below instead: every flag this
+      // program actually defines is double-dash (the two short forms,
+      // -h/-v, are already caught by their own dedicated passes above,
+      // long before this loop ever runs), so a single-dash argument
+      // reaching here is essentially always a mistyped flag, never a
+      // real cascade path. Confirmed directly: `-camera 5 --dry-run`
+      // used to report "unexpected extra argument: 5" (blaming the
+      // flag's own value, read back as a second positional argument,
+      // for a problem actually caused by "-camera" one token earlier)
+      // instead of naming the real mistake; `-x` alone used to be
+      // accepted silently as the cascade path and only surface a
+      // confusing "Failed to load face cascade from: -x" much later,
+      // in main.cpp, nowhere near where the actual typo was made. A
+      // lone "-" (just the dash, nothing after it) is deliberately left
+      // out of this check -- `arg.size() > 1` -- and still falls
+      // through to the positional branch below: this program has no
+      // flag that short, so there's nothing for it to be a typo of.
       result.ok = false;
       result.error = "unknown flag: " + arg;
       return result;
