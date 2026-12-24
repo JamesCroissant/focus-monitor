@@ -91,6 +91,22 @@ struct Config {
   // check exists only because cv::namedWindow() needs one, and a dry
   // run never calls that.
   bool dry_run = false;
+  // --headless: run the real detection/tracking/alerting/logging loop
+  // -- not just --dry-run's one-shot setup check -- without ever
+  // calling cv::namedWindow()/cv::imshow(), the same way --dry-run
+  // already skips them for its own, different reason (main.cpp's own
+  // mandatory display check, further below, is skipped for the same
+  // reason --dry-run skips it: nothing it protects is still being
+  // called). Detection, tracking, alerting, and session logging have
+  // no dependency on a GUI at all -- only the live preview window
+  // does -- so requiring one was a real gap for exactly the deployment
+  // this project's own systemd packaging already targets: a camera
+  // attached to a machine with no desktop session (or a headless box)
+  // at all, not just one running unattended behind an *existing*
+  // graphical login. README's own systemd section previously had no
+  // answer for that case beyond "make sure a graphical session is
+  // running first."
+  bool headless = false;
 };
 
 struct ParseArgsResult {
@@ -210,8 +226,8 @@ constexpr const char* kDefaultConfigFileName = ".focus_monitor.conf";
 // `--alert-interval SECONDS`, `--session-log PATH`, `--no-session-log`,
 // `--min-face-size PX`, `--max-face-size PX`, `--width PX`, `--height PX`,
 // `--scale-factor FACTOR`, `--min-neighbors N`,
-// `--max-consecutive-empty-frames N`, `--stats`, `--dry-run`, and
-// `--config PATH`. On
+// `--max-consecutive-empty-frames N`, `--stats`, `--dry-run`,
+// `--headless`, and `--config PATH`. On
 // any error (unknown flag, missing value, a value that doesn't parse as a
 // number, a timing value that isn't finite, negative, or too large (see
 // kMaxTimingSeconds), a non-positive value for --min-face-size/
@@ -454,6 +470,8 @@ inline ParseArgsResult ParseArgs(const std::vector<std::string>& args, const cha
       result.config.show_stats = true;
     } else if (arg == "--dry-run") {
       result.config.dry_run = true;
+    } else if (arg == "--headless") {
+      result.config.headless = true;
     } else if (arg == "--min-face-size") {
       const auto value = next_value(i, arg);
       if (!value) {

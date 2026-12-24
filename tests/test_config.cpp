@@ -247,6 +247,30 @@ void DryRunFlagIsAccepted() {
   CHECK(result.config.dry_run);
 }
 
+void HeadlessFlagDefaultsToFalse() {
+  const auto result = ParseArgs({});
+  CHECK(result.ok);
+  CHECK(!result.config.headless);
+}
+
+void HeadlessFlagIsAccepted() {
+  const auto result = ParseArgs({"--headless"});
+  CHECK(result.ok);
+  CHECK(result.config.headless);
+}
+
+// --dry-run and --headless answer different questions (one-shot setup
+// check vs. a real session with no window) and nothing stops a caller
+// from passing both -- --dry-run's own early exit in main.cpp means
+// --headless would simply never matter in that run, not that the two
+// are mutually exclusive.
+void DryRunAndHeadlessCanBothBeSet() {
+  const auto result = ParseArgs({"--dry-run", "--headless"});
+  CHECK(result.ok);
+  CHECK(result.config.dry_run);
+  CHECK(result.config.headless);
+}
+
 // --stats reads back the session log; nothing to read if there isn't
 // one, so combining it with --no-session-log is a contradiction, not a
 // silent no-op.
@@ -753,6 +777,9 @@ int main() {
   RUN_TEST(StatsFlagIsAccepted);
   RUN_TEST(DryRunFlagDefaultsToFalse);
   RUN_TEST(DryRunFlagIsAccepted);
+  RUN_TEST(HeadlessFlagDefaultsToFalse);
+  RUN_TEST(HeadlessFlagIsAccepted);
+  RUN_TEST(DryRunAndHeadlessCanBothBeSet);
   RUN_TEST(StatsFlagCombinedWithNoSessionLogIsRejected);
   RUN_TEST(NoSessionLogCombinedWithStatsFlagIsRejected);
   RUN_TEST(StatsFlagCombinedWithAnEmptySessionLogPathIsRejected);

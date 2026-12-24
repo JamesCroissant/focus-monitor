@@ -45,8 +45,12 @@ C++ / OpenCV を用いて、カメラ映像から人の顔を検出し、パソ�
   カメラオープン失敗のエラー文言をここで初めて直接確認できる -- `--dry-run` は
   ディスプレイチェックそのものを行わないため、このカメラレスな CI 環境でも
   「ディスプレイが無いから失敗した」のではなく「カメラが開けなかったから
-  失敗した」ことを区別して確認できる)を直接確認するスモークテストも
-  追加で実行する。
+  失敗した」ことを区別して確認できる)、`--headless`(`--dry-run` と同じく
+  ディスプレイチェックをスキップするが、理由も効果も別物であることを
+  同じ手法で直接確認する -- main.cpp 側では `config.dry_run` ではなく
+  `config.headless` を見て判定しているため、`--dry-run` 側のテストが
+  通っていても `--headless` 側の配線が別途正しいことの証明にはならない)を
+  直接確認するスモークテストも追加で実行する。
 - カメラ番号・グレースピリオド・アラートの delay / repeat interval をはじめ、
   以下に挙げるセッションログ・顔検出の最小サイズ・カメラ解像度・`--stats` も
   含めて、カスケードパス以外の設定はすべてコマンドラインオプションで変更できる
@@ -120,6 +124,16 @@ C++ / OpenCV を用いて、カメラ映像から人の顔を検出し、パソ�
   起動した場合、OpenCV の Qt/GTK バックエンドが `cv::namedWindow` 内で
   catch 不可能な `abort()` を呼んでクラッシュしてしまう(C++ の例外ではなく
   シグナルなので、`main` 側の try/catch では捕まえられない)。
+- `--headless`: プレビューウィンドウを一切開かずに、実際の検出・集中トラッキング・
+  アラート・セッションログ記録ループをそのまま実行する。顔検出・集中判定・
+  アラート発火・セッションログ記録はどれも GUI に一切依存しておらず、
+  `cv::namedWindow`/`cv::imshow`/`cv::waitKey` を呼ぶのはプレビューを
+  実際に表示する処理だけだった -- にもかかわらず、通常実行は常にこの
+  3つを呼んでいたため、グラフィカルなログインセッションが一度も存在しない
+  マシン(`--dry-run` の起動確認だけでは済まない、実際にカメラで検出・
+  アラートさせ続けたい常時稼働サーバーなど)では、プレビューを見るつもりが
+  無くても `focus_monitor` の検出・アラート機能そのものを一切使えなかった。
+  詳しい挙動と使用例は下記「実行方法」節の `--headless` 自身の説明を参照。
 
 ## 必要環境
 
@@ -170,8 +184,13 @@ cmake --build .
   成功した場合も含む(`--dry-run` はカメラ自体は実際に開くが、プレビュー
   ウィンドウは一切開かない点が `--help`/`--version`/`--stats` とは異なる)。
 - `1`: 起動時のエラー(引数のパース失敗、`--stats` 実行時にログファイルが
-  存在しない、ディスプレイが利用できない(`--dry-run` 時を除く)、
-  カスケードファイルの読み込み失敗、カメラのオープン失敗)。
+  存在しない、ディスプレイが利用できない(`--dry-run`/`--headless` 時を
+  除く)、カスケードファイルの読み込み失敗、カメラのオープン失敗)。
+  `--headless` はこのディスプレイチェック自体をスキップする点のみ
+  `--dry-run` と同じだが、それ以外は通常実行と同じ終了コードの付き方になる
+  (`--dry-run` のように起動確認だけで `0` を返して終わることはなく、
+  セッションが最後まで走って `q`/ESC 相当や `Ctrl-C`/`kill` で終了すれば
+  `0`、カメラが切断されれば `2`)。
 - `2`: セッション中にカメラが切断された(連続空フレームのしきい値を超えた)
   ことによる終了。`0`/`1` とコードを分けているのは、systemd の
   `Restart=on-failure`＋`SuccessExitStatus` や監視スクリプトなどから、
@@ -199,6 +218,14 @@ systemctl --user enable --now focus-monitor.service
 終了コード `1` を返す。`SuccessExitStatus=1` によりこれは「成功」扱いとなり、
 再起動を無限に繰り返すことはない。
 
+そもそもグラフィカルなログインセッション自体が存在しない(あるいは
+いつ起動するか分からない)マシン -- カメラだけ繋がった常時稼働サーバーなど
+-- では、ユーザーユニットの `After=graphical-session.target` に頼る代わりに
+`ExecStart` へ `--headless` を渡せば、プレビューウィンドウを一切開かずに
+検出・アラート・セッションログ記録を実行できる(下記 `--headless` 自身の
+説明を参照)。この場合は `graphical-session.target` を待つ必要が無いため、
+システム全体のユニット(`/etc/systemd/system/`)として登録してもよい。
+
 
 
 ```sh
@@ -210,7 +237,8 @@ systemctl --user enable --now focus-monitor.service
     [--session-log PATH] [--no-session-log] \
     [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX] \
     [--scale-factor FACTOR] [--min-neighbors N] \
-    [--max-consecutive-empty-frames N] [--stats] [--dry-run] [--config PATH] [--version] [--help]
+    [--max-consecutive-empty-frames N] [--stats] [--dry-run] [--headless] \
+    [--config PATH] [--version] [--help]
 ```
 
 `cascade_path`(位置引数)、`--session-log PATH`、`--config PATH` の3箇所は、
@@ -311,6 +339,31 @@ systemctl --user enable --now focus-monitor.service
   $ ./build/focus_monitor --dry-run
   [focus-monitor] Camera resolution: 1280x720
   [focus-monitor] Dry run OK -- cascade loaded, camera 0 opened successfully, and --session-log's directory exists.
+  ```
+- `--headless`: `--dry-run` と違い、実際の検出・集中トラッキング・アラート・
+  セッションログ記録ループを最後まで実行する -- ただし `cv::namedWindow`/
+  `cv::imshow` を一切呼ばず、プレビューウィンドウを一度も開かない。顔検出・
+  集中判定・アラート発火・セッションログ記録はいずれも GUI に一切依存しない
+  ため、このウィンドウだけが `DISPLAY`/`WAYLAND_DISPLAY` を必要としている
+  (通常実行時の「ディスプレイが利用できない」チェックも `--dry-run` と
+  同様にスキップされる)。これまでは、ログイン済みのグラフィカルセッションが
+  全く存在しないマシン(カメラは繋がっているがデスクトップ環境を一度も
+  起動しない常時稼働サーバーや、純粋なヘッドレス機)では、プレビューを
+  見るつもりが無くても `focus_monitor` の検出・アラート機能自体を一切
+  使う方法が無かった -- `--dry-run` は起動確認用の一度きりのチェックで
+  終わってしまい、実際のセッションには使えないため。ウィンドウも
+  `q`/ESC キー入力も無いので、終了は `--dry-run` 同様 `Ctrl-C`/`kill`
+  (終了コード `0`)かカメラの切断(終了コード `2`)のいずれかのみになる。
+  `--dry-run` と同時に指定しても問題はない(`--dry-run` 側の一度きりの
+  チェックが先に完了して終了するため、`--headless` は単に無関係になる
+  だけ)。
+
+  ```sh
+  $ ./build/focus_monitor --headless --session-log ~/focus_sessions.csv
+  [focus-monitor] Camera resolution: 1280x720
+  [focus-monitor] Focus lost
+  [focus-monitor] Focus regained
+  ^C[focus-monitor] Shutting down (signal received)
   ```
 - `--config PATH`: 上記の各オプションと同じフラグを、コマンドラインではなく
   テキストファイルから読み込む(`src/config.h` の `ReadConfigFileArgs`)。

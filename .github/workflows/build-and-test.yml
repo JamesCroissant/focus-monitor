@@ -292,3 +292,26 @@ Total alerts: 0"
             exit 1
           fi
           echo "--dry-run skipped the display check and failed at camera-open instead, as expected"
+
+      # --headless skips the same display check as --dry-run above, but
+      # for a real session instead of a one-shot setup check -- see
+      # Config::headless's own comment in src/config.h for why that gap
+      # mattered on its own, not just as a --dry-run-specific case. This
+      # runner has no camera either, so --headless alone reaches the
+      # exact same camera-open failure --dry-run's own smoke test above
+      # isolates the display-check skip with; this is the same proof for
+      # --headless's own, separate code path (main.cpp checks
+      # config.headless, not config.dry_run, before the display check).
+      - name: Smoke-test the real binary's --headless path
+        working-directory: build
+        run: |
+          set +e
+          output="$(./focus_monitor --headless 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ] || grep -q "no display available" <<< "$output" || ! grep -q "Failed to open camera" <<< "$output"; then
+            echo "Expected exit code 1 with a 'Failed to open camera' message (and no 'no display available' one), got status $status and:" >&2
+            echo "$output" >&2
+            exit 1
+          fi
+          echo "--headless skipped the display check and failed at camera-open instead, as expected"

@@ -5,6 +5,7 @@
 #include <iomanip>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <cstdlib>
@@ -65,8 +66,8 @@ void PrintUsage(const char* program_name, std::ostream& out) {
          " [--session-log PATH] [--no-session-log]"
          " [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX]"
          " [--scale-factor FACTOR] [--min-neighbors N]"
-         " [--max-consecutive-empty-frames N] [--stats] [--dry-run] [--config PATH]"
-         " [--version] [--help]"
+         " [--max-consecutive-empty-frames N] [--stats] [--dry-run] [--headless]"
+         " [--config PATH] [--version] [--help]"
       << std::endl;
 }
 
@@ -153,8 +154,13 @@ int main(int argc, char** argv) {
   // confirming the cascade and camera are both fine from a plain SSH
   // session with no X forwarding at all, and it never calls
   // cv::namedWindow() (see the dry-run check further below) -- there's
-  // nothing for this check to protect in that case.
-  if (!config.dry_run && !DisplayAvailable(std::getenv("DISPLAY"), std::getenv("WAYLAND_DISPLAY"))) {
+  // nothing for this check to protect in that case. Skipped for
+  // --headless for the same underlying reason, just for a real session
+  // instead of a one-shot check: see Config::headless's own comment for
+  // why requiring a display at all was a real gap, not just a
+  // --dry-run-specific one.
+  if (!config.dry_run && !config.headless &&
+      !DisplayAvailable(std::getenv("DISPLAY"), std::getenv("WAYLAND_DISPLAY"))) {
     std::cerr << "Error: no display available (DISPLAY and WAYLAND_DISPLAY are both unset). "
                  "focus-monitor needs a GUI session to show its preview window."
               << std::endl;
@@ -220,8 +226,14 @@ int main(int argc, char** argv) {
 
   InstallShutdownSignalHandlers();
 
+  // --headless never creates a window at all -- see Config::headless's
+  // own comment -- so window_name only matters for the two GUI calls
+  // below it (cv::imshow() at the bottom of the loop, cv::destroyAllWindows()
+  // after it), both already skipped in that case too.
   const std::string window_name = "Focus Monitor";
-  cv::namedWindow(window_name, cv::WINDOW_AUTOSIZE);
+  if (!config.headless) {
+    cv::namedWindow(window_name, cv::WINDOW_AUTOSIZE);
+  }
 
   const auto session_start = FocusTracker::Clock::now();
   FocusTracker tracker(session_start, SecondsToDuration<FocusTracker::Clock::duration>(
@@ -263,6 +275,16 @@ int main(int argc, char** argv) {
       // frame arrived to read it back. waitKey(ms) already blocks for
       // up to `ms` doing exactly this, so it replaces the delay outright
       // instead of running alongside it.
+      //
+      // --headless never has a window for cv::waitKey() to process
+      // events for in the first place (see Config::headless's own
+      // comment), so there's no 'q'/ESC to read either -- a plain
+      // sleep_for() here is exactly as good as the real thing, not a
+      // workaround for one.
+      if (config.headless) {
+        std::this_thread::sleep_for(kEmptyFrameRetryDelay);
+        continue;
+      }
       const int key =
           cv::waitKey(static_cast<int>(kEmptyFrameRetryDelay.count())) & 0xFF;
       if (key == 'q' || key == 27) {
@@ -287,8 +309,10 @@ int main(int argc, char** argv) {
         config.max_face_size_px > 0 ? cv::Size(config.max_face_size_px, config.max_face_size_px)
                                      : cv::Size());
 
-    for (const auto& face : faces) {
-      cv::rectangle(frame, face, cv::Scalar(0, 255, 0), 2);
+    if (!config.headless) {
+      for (const auto& face : faces) {
+        cv::rectangle(frame, face, cv::Scalar(0, 255, 0), 2);
+      }
     }
 
     const auto now = FocusTracker::Clock::now();
@@ -305,21 +329,32 @@ int main(int argc, char** argv) {
                                             "s. Are you still there?");
     }
 
-    const std::string status_line =
-        FormatStatusLine(tracker.focused(), static_cast<int>(tracker.SecondsInCurrentState(now)));
-    cv::putText(frame, status_line, cv::Point(10, 30), cv::FONT_HERSHEY_SIMPLEX, 0.8,
-                tracker.focused() ? cv::Scalar(0, 255, 0) : cv::Scalar(0, 0, 255), 2);
+    // --headless never creates window_name, draws onto frame, or reads a
+    // key back -- there's no window for any of the three to mean
+    // anything to, and skipping them outright (not just the window
+    // itself) avoids spending every frame's CPU time on overlay text and
+    // an imshow() call nobody can ever see. Exit for a headless session
+    // comes from the same two places as a real run's own Ctrl-C/SIGTERM
+    // (ShutdownFlag, checked at the top of this loop) or a camera
+    // disconnect (ConsecutiveFailureGuard, above) -- just never from a
+    // 'q'/ESC keypress, since there's no window to read one from either.
+    if (!config.headless) {
+      const std::string status_line =
+          FormatStatusLine(tracker.focused(), static_cast<int>(tracker.SecondsInCurrentState(now)));
+      cv::putText(frame, status_line, cv::Point(10, 30), cv::FONT_HERSHEY_SIMPLEX, 0.8,
+                  tracker.focused() ? cv::Scalar(0, 255, 0) : cv::Scalar(0, 0, 255), 2);
 
-    const std::string ratio_line = FormatRatioLine(tracker.FocusRatio());
-    cv::putText(frame, ratio_line, cv::Point(10, 60), cv::FONT_HERSHEY_SIMPLEX, 0.7,
-                cv::Scalar(255, 255, 255), 2);
+      const std::string ratio_line = FormatRatioLine(tracker.FocusRatio());
+      cv::putText(frame, ratio_line, cv::Point(10, 60), cv::FONT_HERSHEY_SIMPLEX, 0.7,
+                  cv::Scalar(255, 255, 255), 2);
 
-    cv::imshow(window_name, frame);
+      cv::imshow(window_name, frame);
 
-    // Exit on 'q' or ESC.
-    int key = cv::waitKey(1) & 0xFF;
-    if (key == 'q' || key == 27) {
-      break;
+      // Exit on 'q' or ESC.
+      int key = cv::waitKey(1) & 0xFF;
+      if (key == 'q' || key == 27) {
+        break;
+      }
     }
   }
 
@@ -328,7 +363,15 @@ int main(int argc, char** argv) {
   }
 
   camera.release();
-  cv::destroyAllWindows();
+  // No window was ever created in --headless mode -- skipping this
+  // call entirely, not just trusting it to be a harmless no-op, is the
+  // same caution DisplayAvailable()'s own comment already gives
+  // cv::namedWindow() itself: nothing here has verified that any
+  // highgui call is safe to make without a display actually reachable,
+  // and this project would rather not find out by calling one anyway.
+  if (!config.headless) {
+    cv::destroyAllWindows();
+  }
 
   if (!config.session_log_path.empty()) {
     const auto session_end = FocusTracker::Clock::now();
