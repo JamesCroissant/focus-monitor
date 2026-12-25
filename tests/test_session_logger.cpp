@@ -137,6 +137,7 @@ void ReadingStatsFromAHeaderOnlyFileReturnsZeroSessions() {
   CHECK(stats.has_value());
   CHECK(stats->session_count == 0);
   CHECK_NEAR(stats->average_focus_percent, 0.0, 1e-9);
+  CHECK_NEAR(stats->average_alert_count, 0.0, 1e-9);
 
   std::filesystem::remove(path);
 }
@@ -338,6 +339,33 @@ void StatsAggregatesAlertCountAcrossSessions() {
   std::filesystem::remove(path);
 }
 
+// Unlike average_focus_percent, this is a plain mean (total_alert_count /
+// session_count), not duration-weighted -- total_alert_count is already an
+// unweighted sum, so a 3-alert session and a 5-alert session each count
+// equally toward the average regardless of how long either one ran.
+// 8 alerts / 2 sessions = 4.0, not some duration-skewed value.
+void AverageAlertCountIsAPlainMeanNotDurationWeighted() {
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "focus_monitor_test_stats_avg_alert_count.csv";
+  std::filesystem::remove(path);
+  SessionSummary a = MakeSummary();
+  a.duration_seconds = 10.0;
+  a.alert_count = 3;
+  SessionSummary b = MakeSummary();
+  b.duration_seconds = 1000.0;
+  b.alert_count = 5;
+  CHECK(AppendSessionSummary(path.string(), a));
+  CHECK(AppendSessionSummary(path.string(), b));
+
+  const auto stats = ReadSessionLogStats(path.string());
+  CHECK(stats.has_value());
+  CHECK(stats->session_count == 2);
+  CHECK(stats->total_alert_count == 8);
+  CHECK_NEAR(stats->average_alert_count, 4.0, 1e-9);
+
+  std::filesystem::remove(path);
+}
+
 // A log written before alert_count existed has the old 3-column header
 // and 3-column data lines -- both still have to read back cleanly, with
 // alert_count simply contributing 0 per line, not treated as malformed
@@ -473,6 +501,7 @@ int main() {
   RUN_TEST(LineWithImplausibleDurationIsSkippedRatherThanOverflowing);
   RUN_TEST(LineWithImplausibleFocusPercentIsSkippedRatherThanSkewingTheAverage);
   RUN_TEST(StatsAggregatesAlertCountAcrossSessions);
+  RUN_TEST(AverageAlertCountIsAPlainMeanNotDurationWeighted);
   RUN_TEST(OldThreeColumnLogLinesDefaultAlertCountToZero);
   RUN_TEST(LineWithTrailingGarbageAfterAlertCountIsSkipped);
   RUN_TEST(LineWithImplausibleAlertCountIsSkippedRatherThanSkewingTheTotal);

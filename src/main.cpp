@@ -114,6 +114,8 @@ int main(int argc, char** argv) {
     std::cout << "Average focus rate: " << std::fixed << std::setprecision(1)
                << stats->average_focus_percent << "%" << std::endl;
     std::cout << "Total alerts: " << stats->total_alert_count << std::endl;
+    std::cout << "Average alerts per session: " << std::fixed << std::setprecision(1)
+               << stats->average_alert_count << std::endl;
     return 0;
   }
 

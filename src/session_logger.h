@@ -86,6 +86,15 @@ struct SessionLogStats {
   // the same "can't tell, so don't pretend otherwise" default this field
   // would already report for an actual zero-alert session.
   long long total_alert_count = 0;
+  // Plain arithmetic mean of alert_count across sessions (total_alert_count
+  // / session_count) -- unlike average_focus_percent, this has no reason to
+  // be duration-weighted: total_alert_count is already an unweighted sum
+  // (see its own comment above for why), so dividing that sum by how many
+  // sessions it came from is itself already a plain mean, not something
+  // that a longer session should count for more of. 0 when there are no
+  // sessions yet, the same "nothing to divide by" default
+  // average_focus_percent already uses for its own empty-log case.
+  double average_alert_count = 0.0;
 };
 
 // Upper bound on a single session's duration_seconds field, in seconds
@@ -268,6 +277,9 @@ inline std::optional<SessionLogStats> ReadSessionLogStats(const std::string& pat
 
   if (stats.total_duration_seconds > 0.0) {
     stats.average_focus_percent = weighted_focus_sum / stats.total_duration_seconds;
+  }
+  if (stats.session_count > 0) {
+    stats.average_alert_count = static_cast<double>(stats.total_alert_count) / stats.session_count;
   }
   return stats;
 }
