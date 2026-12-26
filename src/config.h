@@ -109,6 +109,47 @@ struct Config {
   bool headless = false;
 };
 
+// Everything in Config, formatted as --dry-run prints it (see main.cpp's
+// own use of this) -- the one real way to confirm a --config file's
+// settings actually took effect, rather than being silently shadowed by
+// a typo'd flag name or a line ParseArgs's own comment-stripping ate
+// unexpectedly. Before this existed, confirming that required either
+// trusting the file by eye or actually starting a real session and
+// watching its behavior (the grace period/alert delay/interval are only
+// otherwise observable by waiting on them in real time). Pure
+// string-in/string-out like display_format.h's own Format* functions,
+// for the same reason: main.cpp itself can't be exercised without a
+// camera, so anything worth getting right in what it prints needs to
+// live somewhere that can be unit-tested without one.
+inline std::string FormatConfigSummary(const Config& config) {
+  std::ostringstream out;
+  out << "Effective configuration:\n";
+  out << "  cascade path: " << (config.cascade_path.empty() ? "(auto-detect)" : config.cascade_path)
+      << "\n";
+  out << "  camera index: " << config.camera_index << "\n";
+  out << "  grace period: " << config.grace_period_seconds << "s\n";
+  out << "  alert delay: " << config.alert_delay_seconds << "s\n";
+  out << "  alert interval: " << config.alert_interval_seconds << "s\n";
+  out << "  session log: "
+      << (config.session_log_path.empty() ? "(disabled)" : config.session_log_path) << "\n";
+  out << "  min face size: " << config.min_face_size_px << "px\n";
+  out << "  max face size: "
+      << (config.max_face_size_px == 0 ? std::string("(unbounded)")
+                                        : std::to_string(config.max_face_size_px) + "px")
+      << "\n";
+  out << "  requested camera resolution: "
+      << (config.camera_width_px == 0 && config.camera_height_px == 0
+              ? std::string("(use camera default)")
+              : std::to_string(config.camera_width_px) + "x" +
+                    std::to_string(config.camera_height_px))
+      << "\n";
+  out << "  scale factor: " << config.scale_factor << "\n";
+  out << "  min neighbors: " << config.min_neighbors << "\n";
+  out << "  max consecutive empty frames: " << config.max_consecutive_empty_frames << "\n";
+  out << "  headless: " << (config.headless ? "yes" : "no");
+  return out.str();
+}
+
 struct ParseArgsResult {
   bool ok = true;
   // Set when the caller passed --help/-h. Takes priority over every

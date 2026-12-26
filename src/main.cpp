@@ -222,6 +222,7 @@ int main(int argc, char** argv) {
               << " opened successfully"
               << (config.session_log_path.empty() ? "." : ", and --session-log's directory exists.")
               << std::endl;
+    std::cout << FormatConfigSummary(config) << std::endl;
     camera.release();
     return 0;
   }

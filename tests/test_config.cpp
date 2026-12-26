@@ -748,6 +748,90 @@ void ConfigFlagPathExpandsATildePrefix() {
   CHECK(result.error.find(std::string(home.path()) + "/nonexistent.conf") != std::string::npos);
 }
 
+// Every field below is a tunable a --config file or a command-line flag
+// can set -- exercised here with non-default values specifically so a
+// field this test forgot to change (and so still printed its default)
+// would be indistinguishable from one that genuinely is default, the
+// same reasoning MinFaceSizeFlagOverridesTheDefault-style tests already
+// apply to ParseArgs itself, just aimed at the formatter instead.
+void FormatConfigSummaryIncludesEveryTunableValue() {
+  Config config;
+  config.cascade_path = "/opt/cascades/face.xml";
+  config.camera_index = 2;
+  config.grace_period_seconds = 3.5;
+  config.alert_delay_seconds = 7.0;
+  config.alert_interval_seconds = 15.0;
+  config.session_log_path = "/var/log/focus_sessions.csv";
+  config.min_face_size_px = 80;
+  config.max_face_size_px = 400;
+  config.camera_width_px = 1280;
+  config.camera_height_px = 720;
+  config.scale_factor = 1.2;
+  config.min_neighbors = 5;
+  config.max_consecutive_empty_frames = 45;
+  config.headless = true;
+
+  const std::string summary = FormatConfigSummary(config);
+  CHECK(summary.find("/opt/cascades/face.xml") != std::string::npos);
+  CHECK(summary.find("camera index: 2") != std::string::npos);
+  CHECK(summary.find("grace period: 3.5s") != std::string::npos);
+  CHECK(summary.find("alert delay: 7s") != std::string::npos);
+  CHECK(summary.find("alert interval: 15s") != std::string::npos);
+  CHECK(summary.find("/var/log/focus_sessions.csv") != std::string::npos);
+  CHECK(summary.find("min face size: 80px") != std::string::npos);
+  CHECK(summary.find("max face size: 400px") != std::string::npos);
+  CHECK(summary.find("requested camera resolution: 1280x720") != std::string::npos);
+  CHECK(summary.find("scale factor: 1.2") != std::string::npos);
+  CHECK(summary.find("min neighbors: 5") != std::string::npos);
+  CHECK(summary.find("max consecutive empty frames: 45") != std::string::npos);
+  CHECK(summary.find("headless: yes") != std::string::npos);
+}
+
+void FormatConfigSummaryShowsAutoDetectForAnEmptyCascadePath() {
+  Config config;
+  config.cascade_path = "";
+  CHECK(FormatConfigSummary(config).find("cascade path: (auto-detect)") != std::string::npos);
+}
+
+void FormatConfigSummaryShowsDisabledForAnEmptySessionLogPath() {
+  Config config;
+  config.session_log_path = "";
+  CHECK(FormatConfigSummary(config).find("session log: (disabled)") != std::string::npos);
+}
+
+void FormatConfigSummaryShowsUnboundedForAZeroMaxFaceSize() {
+  Config config;
+  config.max_face_size_px = 0;
+  CHECK(FormatConfigSummary(config).find("max face size: (unbounded)") != std::string::npos);
+}
+
+void FormatConfigSummaryShowsUseCameraDefaultForZeroWidthAndHeight() {
+  Config config;
+  config.camera_width_px = 0;
+  config.camera_height_px = 0;
+  CHECK(FormatConfigSummary(config).find("requested camera resolution: (use camera default)") !=
+        std::string::npos);
+}
+
+// Both have to be nonzero together to escape the "(use camera default)"
+// case above -- confirmed here with only one of the two set, the same
+// "don't ask" convention camera_width_px/camera_height_px's own comment
+// in config.h already documents for either one alone.
+void FormatConfigSummaryShowsTheRequestedResolutionWhenSet() {
+  Config config;
+  config.camera_width_px = 640;
+  config.camera_height_px = 0;
+  CHECK(FormatConfigSummary(config).find("requested camera resolution: 640x0") != std::string::npos);
+}
+
+void FormatConfigSummaryShowsHeadlessYesWhenSet() {
+  Config config;
+  config.headless = true;
+  CHECK(FormatConfigSummary(config).find("headless: yes") != std::string::npos);
+  config.headless = false;
+  CHECK(FormatConfigSummary(config).find("headless: no") != std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -834,5 +918,12 @@ int main() {
   RUN_TEST(SessionLogFlagExpandsATildePrefix);
   RUN_TEST(PositionalCascadePathExpandsATildePrefix);
   RUN_TEST(ConfigFlagPathExpandsATildePrefix);
+  RUN_TEST(FormatConfigSummaryIncludesEveryTunableValue);
+  RUN_TEST(FormatConfigSummaryShowsAutoDetectForAnEmptyCascadePath);
+  RUN_TEST(FormatConfigSummaryShowsDisabledForAnEmptySessionLogPath);
+  RUN_TEST(FormatConfigSummaryShowsUnboundedForAZeroMaxFaceSize);
+  RUN_TEST(FormatConfigSummaryShowsUseCameraDefaultForZeroWidthAndHeight);
+  RUN_TEST(FormatConfigSummaryShowsTheRequestedResolutionWhenSet);
+  RUN_TEST(FormatConfigSummaryShowsHeadlessYesWhenSet);
   return test_framework::FailureCount() == 0 ? 0 : 1;
 }

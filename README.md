@@ -338,12 +338,33 @@ systemctl --user enable --now focus-monitor.service
   カスケードの読み込み失敗・カメラのオープン失敗・セッションログ出力先
   ディレクトリが存在しない場合は、いずれも終了コード `1` を返す
   (カスケード・カメラの失敗は通常実行時と同じエラー文言)。成功時は
-  終了コード `0`。
+  終了コード `0`。成功時はさらに、`--config` ファイルやコマンドライン引数で
+  実際に有効になっている設定値一覧(カスケードパス・カメラ番号・
+  grace period・アラートの遅延/間隔・セッションログの出力先・顔サイズの
+  上下限・要求解像度・`scale_factor`/`min_neighbors`・連続空フレームの
+  許容回数・`--headless`)を `FormatConfigSummary`(`src/config.h`)で
+  表示する -- `--config` ファイルの設定が意図通り反映されているかを、
+  実際にセッションを開始して(grace period やアラート間隔は実時間で
+  待たないと分からない)確認する以外に見る方法が今までなかった。
 
   ```sh
   $ ./build/focus_monitor --dry-run
   [focus-monitor] Camera resolution: 1280x720
   [focus-monitor] Dry run OK -- cascade loaded, camera 0 opened successfully, and --session-log's directory exists.
+  Effective configuration:
+    cascade path: (auto-detect)
+    camera index: 0
+    grace period: 2s
+    alert delay: 10s
+    alert interval: 30s
+    session log: focus_sessions.csv
+    min face size: 60px
+    max face size: (unbounded)
+    requested camera resolution: (use camera default)
+    scale factor: 1.1
+    min neighbors: 4
+    max consecutive empty frames: 30
+    headless: no
   ```
 - `--headless`: `--dry-run` と違い、実際の検出・集中トラッキング・アラート・
   セッションログ記録ループを最後まで実行する -- ただし `cv::namedWindow`/
