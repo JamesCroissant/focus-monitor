@@ -201,7 +201,7 @@ cmake --build .
   (`SuccessExitStatus=1` により、再起動が必要なのは終了コード `2` の
   ときだけになる)。`systemd-analyze verify` で構文は確認済み。
 
-### systemd ユーザーユニットでの自動実行(任意)
+### systemd での自動実行(任意)
 
 GUI のプレビューウィンドウを表示するにはログインセッション自身の
 `DISPLAY`/`WAYLAND_DISPLAY` が必要なため、システム全体のユニットではなく
@@ -225,7 +225,21 @@ systemctl --user enable --now focus-monitor.service
 `ExecStart` へ `--headless` を渡せば、プレビューウィンドウを一切開かずに
 検出・アラート・セッションログ記録を実行できる(下記 `--headless` 自身の
 説明を参照)。この場合は `graphical-session.target` を待つ必要が無いため、
-システム全体のユニット(`/etc/systemd/system/`)として登録してもよい。
+システム全体のユニット(`/etc/systemd/system/`)として登録してもよい -- その
+ための実例を `packaging/systemd/focus-monitor-headless.service` に用意している。
+ユーザーユニット版と違い、対話ログインしているデスクトップユーザーの
+セッションに乗るわけではなく、既定では `root` として動いてしまうため、
+カメラ (`/dev/video*`) を触れる専用の非 root アカウントを用意し (`video`
+グループに追加)、ユニット側の `User=`/`WorkingDirectory`/`ExecStart` を
+実際のデプロイ先に合わせて編集してから登録する:
+
+```sh
+sudo cp packaging/systemd/focus-monitor-headless.service /etc/systemd/system/
+# User= / WorkingDirectory / ExecStart のパスを実際の配置に合わせて編集
+sudo systemctl enable --now focus-monitor-headless.service
+```
+
+(`systemd-analyze verify` で構文は確認済み。)
 
 
 
