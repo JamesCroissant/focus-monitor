@@ -67,7 +67,16 @@ void PrintUsage(const char* program_name, std::ostream& out) {
          " [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX]"
          " [--scale-factor FACTOR] [--min-neighbors N]"
          " [--max-consecutive-empty-frames N] [--stats] [--dry-run] [--headless]"
-         " [--config PATH] [--version] [--help]"
+         // --version/--help's own ParseArgs branches (and README's flag
+         // reference, and its exit-code section just above this file's
+         // own kCameraDisconnectedExitCode) already always write these
+         // two as "--version/-v" and "--help/-h" -- both short forms are
+         // just as real a way to request either one as the long form,
+         // so omitting them here was exactly the kind of usage-string
+         // staleness this function's own comment above already exists
+         // to prevent, just between this string and ParseArgs/README
+         // instead of between the --help and argument-error paths.
+         " [--config PATH] [--version|-v] [--help|-h]"
       << std::endl;
 }
 

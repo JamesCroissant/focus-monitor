@@ -253,7 +253,7 @@ sudo systemctl enable --now focus-monitor-headless.service
     [--min-face-size PX] [--max-face-size PX] [--width PX] [--height PX] \
     [--scale-factor FACTOR] [--min-neighbors N] \
     [--max-consecutive-empty-frames N] [--stats] [--dry-run] [--headless] \
-    [--config PATH] [--version] [--help]
+    [--config PATH] [--version|-v] [--help|-h]
 ```
 
 `cascade_path`(位置引数)、`--session-log PATH`、`--config PATH` の3箇所は、
