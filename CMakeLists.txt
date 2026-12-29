@@ -87,6 +87,29 @@ target_compile_definitions(focus_monitor PRIVATE
 target_include_directories(focus_monitor SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(focus_monitor PRIVATE ${OpenCV_LIBS})
 
+# Nothing before this told CMake this project *has* an install step at
+# all -- `cmake --install` on an unmodified checkout just printed "Install
+# the project..." and copied nothing, silently. Both packaging/systemd/
+# unit samples already assume a real, permanent install location
+# (WorkingDirectory/ExecStart pointing at wherever the checkout's own
+# build/ directory happens to sit) rather than ever using this; adding it
+# doesn't change either unit file's own instructions (a deployer editing
+# those paths to match an actual checkout still works exactly as it
+# always has), but it's the more conventional way to end up with
+# `focus_monitor` on PATH -- `/usr/local/bin` by default, or
+# CMAKE_INSTALL_PREFIX -- for anyone who'd rather not keep the whole
+# source checkout around just to run the built binary.
+#
+# Not installing data/haarcascades/ alongside it: cascade_resolver.h's own
+# ResolveCascadePath() already falls back, in order, to the real system
+# paths opencv-data installs the exact same cascade file to (see its own
+# comment) once the project-root-relative "data/..." path it tries first
+# doesn't exist -- which is exactly the case the moment this binary runs
+# from anywhere other than a checkout of this repo. README's own install
+# instructions already require that package for this precise reason, so
+# there's no actual gap here left to also copy via this install() call.
+install(TARGETS focus_monitor RUNTIME DESTINATION bin)
+
 # FocusTracker/AlertScheduler are plain, dependency-free logic classes (no
 # OpenCV, no camera, no I/O), so their tests don't need OpenCV or a test
 # framework dependency either -- just a tiny custom harness

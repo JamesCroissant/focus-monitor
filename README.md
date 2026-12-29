@@ -166,6 +166,25 @@ cmake ..
 cmake --build .
 ```
 
+### インストール(任意)
+
+`./build/focus_monitor` をそのまま実行する代わりに、`focus_monitor` を
+`PATH` の通った場所(既定では `/usr/local/bin`)に置きたい場合:
+
+```sh
+sudo cmake --install build
+```
+
+`data/haarcascades/` 配下のカスケードファイルは一緒にはインストールされない。
+プロジェクトルート以外から実行した場合、`cascade_path` を明示しない限り
+`src/cascade_resolver.h` の `ResolveCascadePath` がシステムの標準インストール先
+(`/usr/share/opencv4/haarcascades/` など、上記「必要環境」節の `opencv-data`
+パッケージが提供する)を自動的に探すため、別途コピーする必要が無い。
+`packaging/systemd/` 配下の2つのユニットサンプルはどちらも
+`WorkingDirectory`/`ExecStart` でチェックアウト先の `build/focus_monitor` を
+直接指す前提のままなので、インストール後に使う場合はそちらのパスを
+`cmake --install` 先(例: `/usr/local/bin/focus_monitor`)に合わせて編集する。
+
 ## 実行方法
 
 プロジェクトルートから実行してください（同梱のカスケードファイルを解決するため）。
