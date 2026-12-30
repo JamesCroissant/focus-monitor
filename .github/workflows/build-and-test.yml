@@ -25,6 +25,40 @@ jobs:
         working-directory: build
         run: ctest --output-on-failure
 
+      # CMakeLists.txt's install(TARGETS focus_monitor ...) had no coverage
+      # at all here -- every other step below runs the binary straight out
+      # of build/, never through `cmake --install`, so a future change that
+      # broke the install rule (a second executable target added without
+      # its own RUNTIME DESTINATION, say) or the cascade-data fallback it
+      # depends on (cascade_resolver.h's own system-path search, see
+      # CMakeLists.txt's own comment on why data/haarcascades/ isn't also
+      # installed) would have had nothing here to catch it. --prefix
+      # (rather than the default /usr/local, which needs root) installs
+      # into a plain runner-writable directory instead. Run from /tmp, not
+      # this checkout -- the same reason the actual verification done
+      # before this went in ran there too -- so there is no project-root-
+      # relative data/haarcascades/ anywhere nearby for ResolveCascadePath
+      # to find first; reaching the camera-open failure instead of a
+      # cascade-load one is direct proof the installed binary really does
+      # fall back to the system cascade path on its own, not just that the
+      # install step itself ran without error.
+      - name: Smoke-test cmake --install
+        run: |
+          install_prefix="$(mktemp -d /tmp/focus_monitor_ci_install_prefix.XXXXXX)"
+          cmake --install build --prefix "$install_prefix"
+
+          set +e
+          output="$(cd /tmp && "$install_prefix/bin/focus_monitor" --dry-run 2>&1)"
+          status=$?
+          set -e
+          rm -rf "$install_prefix"
+          if [ "$status" -ne 1 ] || ! grep -q "Failed to open camera" <<< "$output"; then
+            echo "Expected the installed binary to exit 1 with a 'Failed to open camera' message, got status $status and:" >&2
+            echo "$output" >&2
+            exit 1
+          fi
+          echo "the installed binary found the cascade via the system fallback and reached the camera-open check, as expected"
+
       # ctest above only ever runs the pure-logic unit test executables --
       # main.cpp's own control flow (the actual order --help/--version/
       # --stats/the cascade load/the display check (skipped entirely for
